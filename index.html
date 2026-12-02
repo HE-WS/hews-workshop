@@ -39,7 +39,7 @@ h2{font-size:32px;margin-bottom:6px}h3{font-size:22px}
 .chip.run{background:var(--run);color:var(--card)}.chip.bad{background:var(--bad);color:#fff}.chip.ok{background:transparent;border:1px solid var(--line)}.chip.pendc{background:#f08c00;color:#fff}.ticket.pend{border-left:4px solid #f08c00;opacity:.85}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .sp{flex:1}
-button,.btn{font:600 16px Barlow,sans-serif;min-height:44px;padding:8px 16px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button,.btn{font:600 16px Barlow,sans-serif;min-height:44px;padding:8px 16px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}label.btn{display:inline-flex;align-items:center;gap:6px}label.btn.sm{padding:6px 10px}label.btn.go{background:var(--hi);color:#14181c;border-color:#c9a200}
 button.go{background:var(--hi);color:#14181c;border-color:#c9a200}
 button.big{font-size:22px;min-height:64px;padding:12px 28px;width:100%}
 button.sm{min-height:44px;min-width:44px;padding:6px 10px}
@@ -245,12 +245,12 @@ const SHAPES={
   semi:{n:'Half circle',f:['D'],g:d=>({o:arcPts(d.D/2,d.D/2,d.D/2,Math.PI,2*Math.PI,90)})},
   ring:{n:'Ring (disc with hole)',f:['D','h'],ok:d=>d.h<d.D,g:d=>({o:circPts(d.D/2,d.D/2,d.D/2),h:[circPts(d.D/2,d.D/2,d.h/2)]})},
   rhole:{n:'Rectangle with round hole',f:['L','W','h'],ok:d=>d.h<Math.min(d.L,d.W),g:d=>({o:[[0,0],[d.L,0],[d.L,d.W],[0,d.W]],h:[circPts(d.L/2,d.W/2,d.h/2)]})},
-  poly:{n:'✏ Draw my own shape',f:[],g:d=>({o:(d.pts||[]).map(p=>[num(p[0]),num(p[1])])})}
+  poly:{n:'✏ Draw my own shape',f:[],g:d=>({o:(d.pts||[]).map(p=>[num(p[0]),num(p[1])]),h:(d.holes||[]).map(h=>h.map(p=>[num(p[0]),num(p[1])]))})}
 };
 const DLAB={L:'Length mm',W:'Width mm',a:'Cut-out length mm',b:'Cut-out width mm',c:'Offset mm',T:'Short side mm',D:'Diameter mm',h:'Hole diameter mm'};
 const fLab=(sh,k)=>((SHAPES[sh]||{}).lab||{})[k]||DLAB[k]||k;
 const shapeOf=p=>SHAPES[p&&p.shape]?p.shape:'rect';
-function geom(shape,d){d=d||{};const S0=SHAPES[shape]||SHAPES.rect,dd={};for(const k of ['L','W','a','b','c','T','D','h'])dd[k]=num(d[k]);dd.pts=d.pts;
+function geom(shape,d){d=d||{};const S0=SHAPES[shape]||SHAPES.rect,dd={};for(const k of ['L','W','a','b','c','T','D','h'])dd[k]=num(d[k]);dd.pts=d.pts;dd.holes=d.holes;
   try{return S0.g(dd)}catch(e){return{o:[]}}}
 const shoe=pts=>{let a=0;for(let i=0;i<pts.length;i++){const[x1,y1]=pts[i],[x2,y2]=pts[(i+1)%pts.length];a+=x1*y2-x2*y1}return Math.abs(a)/2};
 function bbox(pts){if(!pts.length)return{x:0,y:0,L:0,W:0};const xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]),x=Math.min(...xs),y=Math.min(...ys);return{x,y,L:Math.max(...xs)-x,W:Math.max(...ys)-y}}
@@ -387,12 +387,100 @@ const pMode=p=>p.pmode||((p.walk||!(p.d&&p.d.pts||[]).length)?'walk':'tap');
 function walkApply(i,p){const w=p.walk||[];let x=0,y=0;const pts=[[0,0]];
   for(const r of w){const l=num(r.l);if(!(l>0))continue;const v=WD[r.d]||WD.E,k=v[0]&&v[1]?Math.SQRT1_2:1;x+=v[0]*l*k;y+=v[1]*l*k;pts.push([x,y])}
   const last=pts[pts.length-1];if(pts.length>2&&Math.abs(last[0])<1&&Math.abs(last[1])<1)pts.pop();
-  p.d.pts=pts.length>1?pts:[];if(p.d.pts.length)fitPts(i,p)}
-function walkPanel(i,p){const w=p.walk||[],pts=p.d.pts||[],n=pts.length;let cl='';
+  p.d.pts=pts.length>1?pts:[];p.d.holes=[];p.dxfName='';if(p.d.pts.length)fitPts(i,p)}
+function walkPanel(i,p){const w=p.walk||[],pts=p.d.pts||[],n=pts.length;let cl='';const ph=p.ph&&p.ph.used&&p.ph.len?p.ph:null;
+  let sc=0;if(ph)for(let k=0;k<w.length&&!sc;k++)if(num(w[k].l)>0&&ph.len[k])sc=num(w[k].l)/ph.len[k];const est=k=>sc&&ph&&ph.len[k]?Math.round(ph.len[k]*sc/10)*10:0;
   if(n>=3){const a=pts[n-1],b=pts[0],L=Math.round(Math.hypot(b[0]-a[0],b[1]-a[1]));cl=L?`Last side back to the start (added for you): <b>${L} mm</b>`:'The shape is closed.'}
-  return `<div class="dimbox" style="margin:8px 0 10px;padding:10px;border:1px solid var(--line);border-radius:8px"><b>Type the sides</b><div class="small mut">Start at any corner of the piece. For each side, tap the arrow that shows which way it goes, then type its length. You don't need the last side; it is added for you.</div>
-  <table class="xl" style="margin-top:8px"><thead><tr><th>Side</th><th>Direction</th><th>Length mm</th><th></th></tr></thead><tbody>${w.map((r,k)=>`<tr><td class="rn">${String.fromCharCode(65+k%26)}</td><td><div class="row" style="gap:3px;flex-wrap:wrap">${WORD.map(dk=>`<button class="sm${r.d===dk?' on':''}" style="min-width:34px;padding:4px 6px" data-act="wDir" data-i="${i}" data-n="${k}" data-id="${dk}" aria-label="Direction ${dk}">${WD[dk][2]}</button>`).join('')}</div></td><td><input type="number" min="1" inputmode="numeric" data-wl="${i}" data-n="${k}" value="${esc(r.l??'')}" aria-label="Side ${String.fromCharCode(65+k%26)} length" style="max-width:110px"></td><td><button class="sm" data-act="wDel" data-i="${i}" data-n="${k}" aria-label="Delete side">×</button></td></tr>`).join('')}</tbody></table>
-  <div class="row" style="margin-top:8px"><button class="sm go" data-act="wAdd" data-i="${i}">+ Add next side</button><span class="sp"></span><span class="small">${cl}</span></div></div>`}
+  const phImg=ph?(()=>{const P=ph.pts,fs=Math.max(14,ph.w/26);let o=`<path d="M${P.map(q=>q.join(' ')).join('L')}Z" fill="rgba(255,214,0,.22)" stroke="#ffd600" stroke-width="${Math.max(2,ph.w/220)}"/>`;P.forEach((a,k)=>{const b=P[(k+1)%P.length];o+=`<text x="${(a[0]+b[0])/2}" y="${(a[1]+b[1])/2}" font-size="${fs}" font-weight="700" fill="#fff" stroke="#000" stroke-width="${fs/6}" paint-order="stroke" text-anchor="middle" dominant-baseline="middle">${String.fromCharCode(65+k%26)}${k===P.length-1?' (auto)':''}</text>`});
+    return `<div style="position:relative;max-width:420px;margin:8px 0"><img src="${ph.src}" alt="Photo with the sides lettered" style="display:block;width:100%;border-radius:6px"><svg viewBox="0 0 ${ph.w} ${ph.h}" style="position:absolute;inset:0;width:100%;height:100%" aria-hidden="true">${o}</svg></div><div class="small mut">Measure each lettered side on the piece and type it below.${sc?' Grey numbers are estimates from the photo.':' After the first length, the others are estimated from the photo.'}</div>`})():'';
+  return `<div class="dimbox" style="margin:8px 0 10px;padding:10px;border:1px solid var(--line);border-radius:8px"><b>Type the sides</b>${phImg}<div class="small mut">Start at any corner of the piece. For each side, tap the arrow that shows which way it goes, then type its length. You don't need the last side; it is added for you.</div>
+  <table class="xl" style="margin-top:8px"><thead><tr><th>Side</th><th>Direction</th><th>Length mm</th><th></th></tr></thead><tbody>${w.map((r,k)=>`<tr><td class="rn">${String.fromCharCode(65+k%26)}</td><td><div class="row" style="gap:3px;flex-wrap:wrap">${WORD.map(dk=>`<button class="sm${r.d===dk?' on':''}" style="min-width:34px;padding:4px 6px" data-act="wDir" data-i="${i}" data-n="${k}" data-id="${dk}" aria-label="Direction ${dk}">${WD[dk][2]}</button>`).join('')}</div></td><td><input type="number" min="1" inputmode="numeric" data-wl="${i}" data-n="${k}" value="${esc(r.l??'')}"${est(k)&&!num(r.l)?` placeholder="≈ ${est(k)}"`:''} aria-label="Side ${String.fromCharCode(65+k%26)} length" style="max-width:110px"></td><td><button class="sm" data-act="wDel" data-i="${i}" data-n="${k}" aria-label="Delete side">×</button></td></tr>`).join('')}</tbody></table>
+  <div class="row" style="margin-top:8px"><button class="sm go" data-act="wAdd" data-i="${i}">+ Add next side</button>${sc&&w.some((r,k)=>!num(r.l)&&est(k))?`<button class="sm" data-act="wEst" data-i="${i}">Use the estimates for empty sides</button>`:''}<span class="sp"></span><span class="small">${cl}</span></div></div>`}
+/* ---- leftover from a photo: find the outline, then the operator types the sizes ---- */
+function traceOutline(cv){const W0=cv.width,H0=cv.height,sc=Math.min(1,240/Math.max(W0,H0)),w=Math.max(8,Math.round(W0*sc)),h=Math.max(8,Math.round(H0*sc));
+  const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');x.drawImage(cv,0,0,w,h);const D=x.getImageData(0,0,w,h).data,N=w*h;
+  let g=new Float32Array(N);for(let k=0;k<N;k++)g[k]=0.299*D[k*4]+0.587*D[k*4+1]+0.114*D[k*4+2];
+  const blur=a=>{const b=new Float32Array(N);for(let y=0;y<h;y++)for(let X=0;X<w;X++){let s=0,n=0;for(let dy=-2;dy<=2;dy++){const yy=y+dy;if(yy<0||yy>=h)continue;for(let dx=-2;dx<=2;dx++){const xx=X+dx;if(xx<0||xx>=w)continue;s+=a[yy*w+xx];n++}}b[y*w+X]=s/n}return b};
+  g=blur(g);const hist=new Array(256).fill(0);for(let k=0;k<N;k++)hist[Math.max(0,Math.min(255,g[k]|0))]++;
+  let sum=0;for(let t=0;t<256;t++)sum+=t*hist[t];let sB=0,wB=0,best=-1,th=128;for(let t=0;t<256;t++){wB+=hist[t];if(!wB)continue;const wF=N-wB;if(!wF)break;sB+=t*hist[t];const mB=sB/wB,mF=(sum-sB)/wF,v=wB*wF*(mB-mF)*(mB-mF);if(v>best){best=v;th=t}}
+  const m=new Uint8Array(N);for(let k=0;k<N;k++)m[k]=g[k]>th?1:0;
+  let c1=0,cn=0;for(let y=Math.floor(h*.4);y<h*.6;y++)for(let X=Math.floor(w*.4);X<w*.6;X++){c1+=m[y*w+X];cn++}const cls=c1*2>=cn?1:0;
+  let seed=-1;for(let r=0;r<Math.max(w,h)/2&&seed<0;r++)for(let dy=-r;dy<=r&&seed<0;dy++)for(let dx=-r;dx<=r;dx++){const yy=(h>>1)+dy,xx=(w>>1)+dx;if(yy>=0&&yy<h&&xx>=0&&xx<w&&m[yy*w+xx]===cls){seed=yy*w+xx;break}}
+  if(seed<0)return null;const comp=new Uint8Array(N),st=[seed];comp[seed]=1;
+  while(st.length){const k=st.pop(),y=(k/w)|0,X=k-y*w;for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){const xx=X+dx,yy=y+dy;if(xx<0||yy<0||xx>=w||yy>=h)continue;const n=yy*w+xx;if(!comp[n]&&m[n]===cls){comp[n]=1;st.push(n)}}}
+  const out=new Uint8Array(N),q=[];for(let X=0;X<w;X++){q.push(X,(h-1)*w+X)}for(let y=0;y<h;y++){q.push(y*w,y*w+w-1)}
+  for(const k of q)if(!comp[k]&&!out[k])out[k]=1;while(q.length){const k=q.pop();if(comp[k])continue;const y=(k/w)|0,X=k-y*w;for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){const xx=X+dx,yy=y+dy;if(xx<0||yy<0||xx>=w||yy>=h)continue;const n=yy*w+xx;if(!comp[n]&&!out[n]){out[n]=1;q.push(n)}}}
+  let A=0;for(let k=0;k<N;k++){if(!out[k])comp[k]=1;A+=comp[k]}if(A<N*0.03||A>N*0.97)return null;
+  let s0=-1;for(let k=0;k<N;k++)if(comp[k]){s0=k;break}
+  const DR=[[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1],[1,-1]],at=(xx,yy)=>xx>=0&&yy>=0&&xx<w&&yy<h&&comp[yy*w+xx];
+  let cx=s0%w,cy=(s0/w)|0,ld=0;const C=[[cx,cy]];
+  for(let step=0;step<N*2;step++){let moved=false;for(let k=0;k<8;k++){const d=(ld+6+k)%8,nx=cx+DR[d][0],ny=cy+DR[d][1];if(at(nx,ny)){cx=nx;cy=ny;ld=d;moved=true;break}}if(!moved)break;if(cx===C[0][0]&&cy===C[0][1])break;C.push([cx,cy])}
+  if(C.length<8)return null;
+  const dp=(P,eps)=>{const keep=new Uint8Array(P.length);keep[0]=keep[P.length-1]=1;const stk=[[0,P.length-1]];
+    while(stk.length){const [a,b]=stk.pop();let md=0,mi=-1;const [x1,y1]=P[a],[x2,y2]=P[b],L=Math.hypot(x2-x1,y2-y1)||1;for(let k=a+1;k<b;k++){const d=Math.abs((x2-x1)*(y1-P[k][1])-(x1-P[k][0])*(y2-y1))/L;if(d>md){md=d;mi=k}}if(md>eps&&mi>0){keep[mi]=1;stk.push([a,mi],[mi,b])}}return P.filter((_,k)=>keep[k])};
+  let far=0,fd=0;for(let k=0;k<C.length;k++){const d=Math.hypot(C[k][0]-C[0][0],C[k][1]-C[0][1]);if(d>fd){fd=d;far=k}}
+  let per=0;for(let k=0;k<C.length;k++){const a=C[k],b=C[(k+1)%C.length];per+=Math.hypot(b[0]-a[0],b[1]-a[1])}
+  let R0=null;for(let f=0.012;f<0.2;f*=1.25){const a=dp(C.slice(0,far+1),per*f),b=dp(C.slice(far).concat([C[0]]),per*f);const r=a.concat(b.slice(1,-1));R0=r;if(r.length<=12)break}
+  if(!R0||R0.length<3)return null;return R0.map(([X,Y])=>[Math.round((X+0.5)/sc),Math.round((Y+0.5)/sc)])}
+function polyToWalk(P){let a=0;for(let k=0;k<P.length;k++){const p=P[k],q=P[(k+1)%P.length];a+=p[0]*q[1]-q[0]*p[1]}if(a<0)P=P.slice().reverse();
+  let st=0;P.forEach((q,k)=>{if(q[0]+q[1]<P[st][0]+P[st][1])st=k});P=P.slice(st).concat(P.slice(0,st));
+  const E=P.map((p,k)=>{const q=P[(k+1)%P.length],dx=q[0]-p[0],dy=q[1]-p[1];return {d:WORD[((Math.round(Math.atan2(dy,dx)/(Math.PI/4))%8)+8)%8],len:Math.hypot(dx,dy),p}});
+  const M=[];for(const e of E){const l=M[M.length-1];if(l&&l.d===e.d)l.len+=e.len;else M.push({...e})}
+  return {walk:M.slice(0,-1).map(e=>({d:e.d,l:''})),pts:M.map(e=>e.p),len:M.map(e=>e.len)}}
+function photoLoad(i,file){const p=draft.end&&draft.end.pieces[i];if(!p||!file)return;const fr=new FileReader();
+  fr.onload=()=>{const img=new Image();img.onload=()=>{const sc=Math.min(1,900/Math.max(img.width,img.height)),cv=document.createElement('canvas');cv.width=Math.round(img.width*sc);cv.height=Math.round(img.height*sc);cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);
+    let pts=null;try{pts=traceOutline(cv)}catch(e){pts=null}
+    p.ph={src:cv.toDataURL('image/jpeg',0.75),w:cv.width,h:cv.height,pts:pts||[],auto:!!pts};p.pmode='photo';
+    setMsg(pts?`Outline found with ${pts.length} corners. Check the yellow corners: drag one to move it, or tap the photo to add one.`:'Could not find the outline by itself. Tap the corners of the piece on the photo, all the way round.');render()};
+    img.onerror=()=>{setMsg('That file is not a picture the browser can open.');render()};img.src=fr.result};fr.readAsDataURL(file)}
+function photoPanel(i,p){const ph=p.ph;
+  const pick=(lab,cls)=>`<label class="btn${cls?' '+cls:''}" style="cursor:pointer">${lab}<input type="file" accept="image/*" data-phf="${i}" style="display:none"></label>`;
+  if(!ph)return `<div class="dimbox" style="margin:8px 0 10px;padding:12px;border:1px solid var(--line);border-radius:8px"><b>Make the drawing from a photo</b><div class="small mut" style="margin:4px 0 10px">Lay the piece flat on a floor of a different colour, stand over it and take the photo from straight above with the whole piece in the frame. The app finds the outline; then you only type the length of each side in mm.</div>${pick('📷 Take or choose a photo','go')}</div>`;
+  const P=ph.pts||[],sw=Math.max(2,ph.w/220),r=Math.max(6,ph.w/70),fs=Math.max(14,ph.w/30);let o='';
+  if(P.length>=2)o+=`<path d="M${P.map(q=>q.join(' ')).join('L')}${P.length>=3?'Z':''}" fill="${P.length>=3?'rgba(255,214,0,.25)':'none'}" stroke="#ffd600" stroke-width="${sw}"/>`;
+  if(P.length>=3)P.forEach((a,k)=>{const b=P[(k+1)%P.length];o+=`<text x="${(a[0]+b[0])/2}" y="${(a[1]+b[1])/2}" font-size="${fs}" font-weight="700" fill="#fff" stroke="#000" stroke-width="${fs/6}" paint-order="stroke" text-anchor="middle" dominant-baseline="middle">${String.fromCharCode(65+k%26)}</text>`});
+  P.forEach((a,k)=>{o+=`<circle cx="${a[0]}" cy="${a[1]}" r="${r}" fill="${k===0?'#e0301e':'#ffd600'}" stroke="#000" stroke-width="${sw/2}"/>`});
+  return `<div class="dimbox" style="margin:8px 0 10px;padding:12px;border:1px solid var(--line);border-radius:8px"><b>Check the outline on the photo</b><div class="small mut" style="margin:4px 0 8px">${ph.auto?'The yellow line was found automatically. ':''}Drag a yellow corner to move it. Tap the photo to add a corner. Keep only the real corners of the piece.</div>
+  <div style="position:relative;max-width:640px"><img src="${ph.src}" alt="Photo of the leftover" style="display:block;width:100%;border-radius:6px"><svg data-phb="${i}" viewBox="0 0 ${ph.w} ${ph.h}" style="position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair" role="img" aria-label="Outline with ${P.length} corners">${o}</svg></div>
+  <div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap"><button class="sm" data-act="phAuto" data-i="${i}">↻ Find outline again</button><button class="sm" data-act="phUndo" data-i="${i}"${P.length?'':' disabled'}>↶ Remove last corner</button><button class="sm" data-act="phClear" data-i="${i}"${P.length?'':' disabled'}>Clear corners</button>${pick('📷 Another photo','sm')}<span class="sp"></span><button class="go" data-act="phUse" data-i="${i}"${P.length>=3?'':' disabled'}>Next: type the sizes →</button></div></div>`}
+let phDrag=null,phRaf=0;
+const svgPt=(sv,e)=>{const m=sv.getScreenCTM();const pt=sv.createSVGPoint();pt.x=e.clientX;pt.y=e.clientY;return m?pt.matrixTransform(m.inverse()):{x:0,y:0}};
+/* ---- DXF import for a leftover ---- */
+function parseDxf(txt){const L=txt.split(/\r?\n/);const pr=[];for(let k=0;k+1<L.length;k+=2)pr.push([parseInt(L[k].trim(),10),L[k+1].trim()]);
+  let units=4;for(let k=0;k<pr.length-1;k++)if(pr[k][0]===9&&pr[k][1]==='$INSUNITS'&&pr[k+1][0]===70)units=parseInt(pr[k+1][1],10);
+  let a=pr.findIndex((q,k)=>q[0]===2&&q[1]==='ENTITIES'&&pr[k-1]&&pr[k-1][1]==='SECTION');if(a<0)a=0;
+  const ents=[];let cur=null;for(let k=a+1;k<pr.length;k++){const [c,v]=pr[k];if(c===0){if(v==='ENDSEC')break;cur={t:v,g:[]};ents.push(cur)}else if(cur)cur.g.push([c,v])}
+  const arcPts2=(cx,cy,r,a0,a1)=>{let d=a1-a0;while(d<=0)d+=Math.PI*2;const n=Math.max(4,Math.ceil(d/(Math.PI/36)));const o=[];for(let k=0;k<=n;k++){const t=a0+d*k/n;o.push([cx+r*Math.cos(t),cy+r*Math.sin(t)])}return o};
+  const bulge=(p,q,b)=>{if(!b)return [];const th=4*Math.atan(b),dx=q[0]-p[0],dy=q[1]-p[1],c=Math.hypot(dx,dy);if(!c)return [];const r=c/(2*Math.sin(Math.abs(th)/2)),mx=(p[0]+q[0])/2,my=(p[1]+q[1])/2,hh=Math.sqrt(Math.max(r*r-c*c/4,0)),s=b>0?1:-1,big=Math.abs(th)>Math.PI;
+    const ux=-dy/c,uy=dx/c,f=(big?-1:1)*s;const cx=mx+ux*hh*f,cy=my+uy*hh*f;let a0=Math.atan2(p[1]-cy,p[0]-cx),a1=Math.atan2(q[1]-cy,q[0]-cx);const pts=b>0?arcPts2(cx,cy,r,a0,a1):arcPts2(cx,cy,r,a1,a0).reverse();return pts.slice(1,-1)};
+  const loops=[],segs=[];const G=(e,c)=>e.g.filter(q=>q[0]===c).map(q=>parseFloat(q[1]));const g1=(e,c,d=0)=>{const v=G(e,c);return v.length?v[0]:d};
+  const polyFrom=(V,closed)=>{const o=[];for(let k=0;k<V.length;k++){const p=V[k],q=V[(k+1)%V.length];o.push([p.x,p.y]);if(k<V.length-1||closed)o.push(...bulge([p.x,p.y],[q.x,q.y],p.b))}return o};
+  for(let k=0;k<ents.length;k++){const e=ents[k];
+    if(e.t==='LWPOLYLINE'){const V=[];let cv=null;for(const [c,v] of e.g){if(c===10){cv={x:parseFloat(v),y:0,b:0};V.push(cv)}else if(c===20&&cv)cv.y=parseFloat(v);else if(c===42&&cv)cv.b=parseFloat(v)}
+      const closed=(g1(e,70)&1)===1||(V.length>2&&Math.hypot(V[0].x-V[V.length-1].x,V[0].y-V[V.length-1].y)<1e-6);const o=polyFrom(V,closed);if(closed)loops.push(o);else for(let m=0;m<o.length-1;m++)segs.push([o[m],o[m+1]])}
+    else if(e.t==='POLYLINE'){const V=[];let m=k+1;for(;m<ents.length&&ents[m].t==='VERTEX';m++)V.push({x:g1(ents[m],10),y:g1(ents[m],20),b:g1(ents[m],42)});k=m;
+      const closed=(g1(e,70)&1)===1;const o=polyFrom(V,closed);if(closed)loops.push(o);else for(let n=0;n<o.length-1;n++)segs.push([o[n],o[n+1]])}
+    else if(e.t==='LINE')segs.push([[g1(e,10),g1(e,20)],[g1(e,11),g1(e,21)]]);
+    else if(e.t==='ARC'){const o=arcPts2(g1(e,10),g1(e,20),g1(e,40),g1(e,50)*Math.PI/180,g1(e,51)*Math.PI/180);for(let m=0;m<o.length-1;m++)segs.push([o[m],o[m+1]])}
+    else if(e.t==='CIRCLE'){const o=arcPts2(g1(e,10),g1(e,20),g1(e,40),0,Math.PI*2);o.pop();loops.push(o)}}
+  // join loose segments into closed loops
+  const all=segs.flat();if(all.length){const xs=all.map(q=>q[0]),ys=all.map(q=>q[1]),tol=Math.max(0.05,1e-4*Math.hypot(Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys)));const eq=(p,q)=>Math.hypot(p[0]-q[0],p[1]-q[1])<=tol;
+    const S=segs.slice();while(S.length){const ch=S.shift().slice();let grow=true;while(grow){grow=false;for(let m=0;m<S.length;m++){const [p,q]=S[m];const end=ch[ch.length-1];if(eq(end,p)){ch.push(q);S.splice(m,1);grow=true;break}if(eq(end,q)){ch.push(p);S.splice(m,1);grow=true;break}}}
+      if(ch.length>3&&eq(ch[0],ch[ch.length-1])){ch.pop();loops.push(ch)}}}
+  const f={1:25.4,2:304.8,5:10,6:1000}[units]||1;return loops.filter(l=>l.length>=3).map(l=>l.map(([x,y])=>[x*f,y*f]))}
+function dxfLoad(i,file){const p=draft.end&&draft.end.pieces[i];if(!p||!file)return;const fr=new FileReader();
+  fr.onload=()=>{let loops=[];try{loops=parseDxf(String(fr.result))}catch(e){loops=[]}
+    if(!loops.length){setMsg('No closed outline found in that DXF. Save it with the outline as one closed polyline (or joined lines) and try again.');render();return}
+    const ar=l=>Math.abs(shoe(l));loops.sort((a,b)=>ar(b)-ar(a));const outer=loops[0];
+    const inside=(pt,poly)=>{let c=false;for(let k=0,j=poly.length-1;k<poly.length;j=k++){const a=poly[k],b=poly[j];if(((a[1]>pt[1])!==(b[1]>pt[1]))&&(pt[0]<(b[0]-a[0])*(pt[1]-a[1])/(b[1]-a[1])+a[0]))c=!c}return c};
+    const holes=loops.slice(1).filter(l=>inside(l[0],outer)&&ar(l)<ar(outer));
+    const xs=outer.map(q=>q[0]),ys=outer.map(q=>q[1]),mx=Math.min(...xs),MY=Math.max(...ys),T=q=>[Math.round((q[0]-mx)*10)/10,Math.round((MY-q[1])*10)/10];
+    p.shape='poly';p.pmode='tap';p.walk=null;p.ph=null;p.d={...(p.d||{}),pts:outer.map(T),holes:holes.map(h=>h.map(T))};p.dxfName=file.name;p.board={};
+    const W=Math.max(...xs)-mx,H=MY-Math.min(...ys);p.board={L:Math.ceil((W+100)/100)*100,W:Math.ceil((H+100)/100)*100};
+    setMsg(`Imported ${file.name}: ${Math.round(W)} × ${Math.round(H)} mm${holes.length?`, ${holes.length} hole${holes.length===1?'':'s'}`:''}.`);render()};
+  fr.readAsText(file)}
+function modeBar(i,p){const pm=pMode(p),B=(id,lab)=>`<button class="sm${pm===id?' on':''}" data-act="pMode" data-i="${i}" data-id="${id}">${lab}</button>`;
+  return `<div class="row" style="gap:6px;margin-bottom:8px;flex-wrap:wrap">${B('walk','✍ Type the sides')}${B('photo','📷 From a photo')}<label class="btn sm" style="cursor:pointer">📂 Import DXF<input type="file" accept=".dxf,application/dxf,image/vnd.dxf" data-dxff="${i}" style="display:none"></label>${B('tap','👆 Tap corners')}</div>${p.dxfName?`<div class="small mut" style="margin-bottom:6px">Shape imported from <b>${esc(p.dxfName)}</b>${(p.d.holes||[]).length?` · ${(p.d.holes||[]).length} hole(s)`:''}</div>`:''}`}
 /* drawing board for a piece the operator draws: tap the corners in order */
 function drawBoard(i,p,j){const d=p.d||{},pts=d.pts||[],bd=p.board||{};
   const fp=(j&&j.plates||[]).map(plate).filter(Boolean)[0],BL=num(bd.L)||Math.max(1000,num(fp&&fp.d&&fp.d.L)||3000),BW=num(bd.W)||Math.max(500,num(fp&&fp.d&&fp.d.W)||1500);
@@ -401,18 +489,18 @@ function drawBoard(i,p,j){const d=p.d||{},pts=d.pts||[],bd=p.board||{};
   let g='';for(let x=0;x<=BL+0.1;x+=step){const big=Math.round(x/step)%5===0;g+=`<line class="${big?'g2':'g'}" x1="${(x0+x*s).toFixed(1)}" y1="${y0}" x2="${(x0+x*s).toFixed(1)}" y2="${(y0+BW*s).toFixed(1)}"/>`}
   for(let y=0;y<=BW+0.1;y+=step){const big=Math.round(y/step)%5===0;g+=`<line class="${big?'g2':'g'}" x1="${x0}" y1="${(y0+y*s).toFixed(1)}" x2="${(x0+BL*s).toFixed(1)}" y2="${(y0+y*s).toFixed(1)}"/>`}
   const P=pts.map(([x,y])=>[x0+num(x)*s,y0+num(y)*s]);
-  let sh='';if(P.length>=3)sh+=`<path class="pl" d="M${P.map(p=>p[0].toFixed(1)+' '+p[1].toFixed(1)).join('L')}Z"/>`;else if(P.length===2)sh+=`<line class="ln" x1="${P[0][0]}" y1="${P[0][1]}" x2="${P[1][0]}" y2="${P[1][1]}"/>`;
+  let sh='';if(P.length>=3)sh+=`<path class="pl" fill-rule="evenodd" d="M${P.map(p=>p[0].toFixed(1)+' '+p[1].toFixed(1)).join('L')}Z${(d.holes||[]).map(H=>'M'+H.map(([x,y])=>(x0+num(x)*s).toFixed(1)+' '+(y0+num(y)*s).toFixed(1)).join('L')+'Z').join('')}"/>`;else if(P.length===2)sh+=`<line class="ln" x1="${P[0][0]}" y1="${P[0][1]}" x2="${P[1][0]}" y2="${P[1][1]}"/>`;
   P.forEach((q,k)=>{if(P.length<2||(k===P.length-1&&P.length<3))return;const r=P[(k+1)%P.length],a=pts[k],c=pts[(k+1)%pts.length],len=Math.round(Math.hypot(num(c[0])-num(a[0]),num(c[1])-num(a[1])));sh+=`<text class="lt" x="${((q[0]+r[0])/2).toFixed(1)}" y="${((q[1]+r[1])/2-4).toFixed(1)}" text-anchor="middle">${P.length>=3?String.fromCharCode(65+k%26)+' ':''}${len}</text>`});
   P.forEach((q,k)=>{sh+=`<circle class="${k===0?'pt0':'pt'}" cx="${q[0].toFixed(1)}" cy="${q[1].toFixed(1)}" r="${k===0?7:5}"/>`});
   const cross=pts.length>=3&&polyCrosses(pts);
-  const wm=pMode(p)==='walk';
-  return `<div class="drw"><div class="row" style="gap:6px;margin-bottom:8px"><button class="sm${wm?' on':''}" data-act="pMode" data-i="${i}" data-id="walk">✍ Type the sides (easiest)</button><button class="sm${wm?'':' on'}" data-act="pMode" data-i="${i}" data-id="tap">👆 Tap corners on the board</button></div>
+  const wm=pMode(p)==='walk';if(pMode(p)==='photo')return `<div class="drw">${modeBar(i,p)}${photoPanel(i,p)}</div>`;
+  return `<div class="drw">${modeBar(i,p)}
     ${wm?walkPanel(i,p):''}<div class="row" style="align-items:flex-end;gap:10px"><div><b>${wm?'Preview':'Draw the piece'}</b><div class="small mut">${wm?'The drawing updates as you type. ':'Tap the corners one after another, all the way round. '} Each square = ${step} mm (bold lines every ${step*5} mm). Lengths in mm show on each side.</div></div><span class="sp"></span>
     <div><label for="bl${i}" class="small">Board length mm</label><input id="bl${i}" type="number" min="100" data-bd="${i}" data-k="L" value="${BL}" style="max-width:110px"></div>
     <div><label for="bw${i}" class="small">Board width mm</label><input id="bw${i}" type="number" min="100" data-bd="${i}" data-k="W" value="${BW}" style="max-width:110px"></div></div>
     <svg class="ed" viewBox="0 0 ${VW} ${(y0*2+BW*s).toFixed(0)}" data-board="${i}" data-s="${s}" data-step="${step}" data-bl="${BL}" data-bw="${BW}" role="img" aria-label="Drawing board ${BL} by ${BW} mm, ${pts.length} corners">${g}${sh}</svg>
     ${cross?'<div class="warn" style="margin-top:8px">The lines cross each other — move or delete a corner.</div>':''}
-    ${wm?'':`<div class="row" style="margin-top:8px"><button class="sm" data-act="polyUndo" data-i="${i}"${pts.length?'':' disabled'}>↶ Undo last corner</button><button class="sm" data-act="polyClear" data-i="${i}"${pts.length?'':' disabled'}>Clear</button><span class="sp"></span><span class="small mut">${pts.length} corner${pts.length===1?'':'s'}${pts.length>=3&&!cross?` · ${f2(shoe(pts.map(q=>[num(q[0]),num(q[1])]))/1e6)} m²`:''}</span></div>`}
+    ${wm?'':`<div class="row" style="margin-top:8px"><button class="sm" data-act="polyUndo" data-i="${i}"${pts.length?'':' disabled'}>↶ Undo last corner</button><button class="sm" data-act="polyClear" data-i="${i}"${pts.length?'':' disabled'}>Clear</button><span class="sp"></span><span class="small mut">${pts.length} corner${pts.length===1?'':'s'}${pts.length>=3&&!cross?` · ${f2((shoe(pts.map(q=>[num(q[0]),num(q[1])]))-(d.holes||[]).reduce((x,h)=>x+shoe(h.map(q=>[num(q[0]),num(q[1])])),0))/1e6)} m²`:''}</span></div>`}
     ${!wm&&pts.length>=3?(()=>{const Q=pts.map(q=>[num(q[0]),num(q[1])]),xs=Q.map(q=>q[0]),ys=Q.map(q=>q[1]),OW=Math.round(Math.max(...xs)-Math.min(...xs)),OH=Math.round(Math.max(...ys)-Math.min(...ys)),n=Q.length;
       return `<div class="dimbox" style="margin-top:10px;padding:10px;border:1px solid var(--line);border-radius:8px"><b>Change the dimensions</b><div class="small mut">Type a new length and press Enter (or tap outside). Everything beyond the end of that side moves with it, so straight edges stay straight.</div>
       <div class="row" style="gap:10px;margin-top:8px;align-items:flex-end"><div><label class="small" for="ovw${i}">Overall length mm</label><input id="ovw${i}" type="number" min="1" data-ov="${i}" data-k="w" value="${OW}" style="max-width:120px"></div><div><label class="small" for="ovh${i}">Overall width mm</label><input id="ovh${i}" type="number" min="1" data-ov="${i}" data-k="h" value="${OH}" style="max-width:120px"></div><span class="small mut">stretches the whole shape</span></div>
@@ -1320,6 +1408,8 @@ document.addEventListener('input',e=>{
 document.addEventListener('change',e=>{
   const t=e.target,d=t.dataset;
   if(d.bd!=null&&d.k){const p=draft.end.pieces[+d.bd];if(p){p.board={...(p.board||{}),[d.k]:Math.max(100,num(t.value))};render()}}
+  else if(d.phf!=null){photoLoad(+d.phf,t.files&&t.files[0]);t.value=''}
+  else if(d.dxff!=null){dxfLoad(+d.dxff,t.files&&t.files[0]);t.value=''}
   else if(d.wl!=null){const i=+d.wl,p=draft.end.pieces[i];if(p&&p.walk&&p.walk[+d.n]){p.walk[+d.n].l=Math.max(0,Math.round(num(t.value)));walkApply(i,p);render()}}
   else if(d.sl!=null){const p=draft.end.pieces[+d.sl];if(p&&p.d.pts){setSide(+d.sl,p,+d.n,num(t.value));render()}}
   else if(d.ov!=null){const p=draft.end.pieces[+d.ov];if(p&&p.d.pts){setOverall(+d.ov,p,d.k,num(t.value));render()}}
@@ -1329,7 +1419,7 @@ document.addEventListener('change',e=>{
   if(d.imp&&t.files&&t.files[0]){const f=t.files[0];t.value='';f.text().then(txt=>{let j;try{j=JSON.parse(txt)}catch(e){setMsg('That file is not a valid state.json.');render();return}
       if(!j||!Array.isArray(j.materials)||!Array.isArray(j.plates)){setMsg('That file does not look like the workshop data (state.json).');render();return}
       delete j.auth;delete j._seeded;draft.imp={data:j,sum:`${(j.materials||[]).length} materials, ${(j.plates||[]).length} plates, ${(j.jobs||[]).length} jobs, ${(j.acc||[]).length} accessories`};render()});return}
-  if(d.bd!=null||d.pt!=null||d.sl!=null||d.ov!=null||d.wl!=null)return;
+  if(d.bd!=null||d.pt!=null||d.sl!=null||d.ov!=null||d.wl!=null||d.phf!=null||d.dxff!=null)return;
   if(t.type==='file'&&d.wpup){const f=t.files&&t.files[0];t.value='';if(f)wpUpload(f);return}
   if(t.type==='file'){const files=[...t.files||[]],tg=d.up;t.value='';if(!files.length)return;
     uploadFiles(files.slice(0,tg==='bph'?1:20),pid=>{if(tg==='bph'){draft.job.bph=pid}else if(tg==='draft')draft.job.photos.push(pid);else{const j=S.jobs.find(x=>x.id===tg);if(j){j.photos=[...(j.photos||[]),pid];save()}}});return}
@@ -1364,6 +1454,13 @@ document.addEventListener('change',e=>{
   else if(d.amin){const a=(S.acc||[]).find(x=>x.id===d.amin);if(a&&num(t.value)!==num(a.min)){a.min=num(t.value);save()}}
   else if(d.mr){const m=mat(d.mr);if(m&&num(t.value)!==num(m.reorder)){m.reorder=num(t.value);save()}}
 });
+document.addEventListener('pointerdown',e=>{const sv=e.target.closest&&e.target.closest('svg[data-phb]');if(!sv||e.button>0)return;
+  const i=+sv.dataset.phb,p=draft.end&&draft.end.pieces&&draft.end.pieces[i];if(!p||!p.ph)return;e.preventDefault();
+  const q=svgPt(sv,e),P=p.ph.pts||(p.ph.pts=[]),tol=p.ph.w*0.04;let k=-1,bd=1e9;P.forEach((a,m)=>{const d=Math.hypot(a[0]-q.x,a[1]-q.y);if(d<tol&&d<bd){bd=d;k=m}});
+  if(k>=0){phDrag={i,k};return}P.push([Math.round(q.x),Math.round(q.y)]);p.ph.auto=false;render()});
+document.addEventListener('pointermove',e=>{if(!phDrag)return;const sv=document.querySelector(`svg[data-phb="${phDrag.i}"]`),p=draft.end&&draft.end.pieces[phDrag.i];if(!sv||!p||!p.ph)return;
+  const q=svgPt(sv,e);p.ph.pts[phDrag.k]=[Math.round(Math.max(0,Math.min(p.ph.w,q.x))),Math.round(Math.max(0,Math.min(p.ph.h,q.y)))];if(!phRaf)phRaf=requestAnimationFrame(()=>{phRaf=0;render()})});
+document.addEventListener('pointerup',()=>{if(phDrag){phDrag=null;render()}});
 document.addEventListener('keydown',e=>{const t=e.target;if(e.key!=='Enter'||!t.dataset||t.dataset.wl==null)return;e.preventDefault();
   const i=+t.dataset.wl,k=+t.dataset.n,p=draft.end&&draft.end.pieces[i];if(!p||!p.walk||!p.walk[k])return;p.walk[k].l=Math.max(0,Math.round(num(t.value)));
   if(k===p.walk.length-1&&p.walk[k].l>0){const nd=WORD[(WORD.indexOf(p.walk[k].d)+2)%8];p.walk.push({d:nd,l:''})}
@@ -1467,19 +1564,26 @@ document.addEventListener('click',e=>{
   else if(a==='loNo'){draft.end.pieces=[];draft.end.noLeft=true;render()}
   else if(a==='loYes'){draft.end.noLeft=false;if(!draft.end.pieces.length){draft.end.pieces.push({shape:'rect',d:{L:0,W:0,a:0,b:0},keep:'keep'});render();document.getElementById('pd0L')?.focus()}}
   else if(a==='shPick'){const p=draft.end.pieces[+b.dataset.i];if(p&&SHAPES[id]){p.shape=id;if(id==='poly'&&!Array.isArray(p.d.pts))p.d.pts=[];if(id==='poly'&&!p.walk&&!p.d.pts.length)p.walk=[{d:'E',l:''}];render();if(id==='poly'){$(`[data-wl="${b.dataset.i}"][data-n="0"]`)?.focus();return}if(id!=='poly')document.getElementById('pd'+b.dataset.i+SHAPES[id].f[0])?.focus()}}
-  else if(a==='pMode'){const p=draft.end.pieces[+b.dataset.i];if(p){p.pmode=id;if(id==='walk'&&!p.walk){p.walk=[{d:'E',l:''}];p.d.pts=[]}render()}}
+  else if(a==='pMode'){const p=draft.end.pieces[+b.dataset.i];if(p){p.pmode=id;if(id==='walk'&&!p.walk){p.walk=[{d:'E',l:''}];p.d.pts=[];p.d.holes=[];p.dxfName=''}render()}}
+  else if(a==='phAuto'||a==='phUndo'||a==='phClear'||a==='phUse'||a==='wEst'){const i=+b.dataset.i,p=draft.end.pieces[i];if(!p)return;
+    if(a==='wEst'){const ph=p.ph;let sc=0;(p.walk||[]).forEach((r,k)=>{if(!sc&&num(r.l)>0&&ph&&ph.len[k])sc=num(r.l)/ph.len[k]});if(sc)(p.walk||[]).forEach((r,k)=>{if(!num(r.l)&&ph.len[k])r.l=Math.round(ph.len[k]*sc/10)*10});walkApply(i,p);render();return}
+    const ph=p.ph;if(!ph)return;
+    if(a==='phUndo')ph.pts.pop();else if(a==='phClear')ph.pts=[];
+    else if(a==='phAuto'){const img=new Image();img.onload=()=>{const cv=document.createElement('canvas');cv.width=ph.w;cv.height=ph.h;cv.getContext('2d').drawImage(img,0,0);const r=traceOutline(cv);if(r){ph.pts=r;ph.auto=true;setMsg(`Outline found with ${r.length} corners.`)}else setMsg('Could not find the outline by itself. Tap the corners on the photo.');render()};img.src=ph.src;return}
+    else if(a==='phUse'){if((ph.pts||[]).length<3)return;const r=polyToWalk(ph.pts);ph.pts=r.pts;ph.len=r.len;ph.used=true;p.walk=r.walk.length?r.walk:[{d:'E',l:''}];p.pmode='walk';walkApply(i,p);setMsg('Now measure each lettered side and type its length in mm.');render();$(`[data-wl="${i}"][data-n="0"]`)?.focus();return}
+    render()}
   else if(a==='wDir'||a==='wDel'||a==='wAdd'){const i=+b.dataset.i,p=draft.end.pieces[i];if(!p)return;const w=p.walk||(p.walk=[]),k=+b.dataset.n;
     if(a==='wDir'&&w[k])w[k].d=id;else if(a==='wDel')w.splice(k,1);
     else{const ld=w.length?w[w.length-1].d:'N',nd=WORD[(WORD.indexOf(ld)+2)%8];w.push({d:nd,l:''})}
     walkApply(i,p);render();if(a==='wAdd'){const el=$(`[data-wl="${i}"][data-n="${w.length-1}"]`);if(el)el.focus()}}
   else if(a==='polyUndo'){const p=draft.end.pieces[+b.dataset.i];if(p&&p.d.pts)p.d.pts.pop();render()}
-  else if(a==='polyClear'){const p=draft.end.pieces[+b.dataset.i];if(p)p.d.pts=[];render()}
+  else if(a==='polyClear'){const p=draft.end.pieces[+b.dataset.i];if(p){p.d.pts=[];p.d.holes=[];p.dxfName=''}render()}
   else if(a==='polyDel'){const p=draft.end.pieces[+b.dataset.i];if(p&&p.d.pts)p.d.pts.splice(+b.dataset.n,1);p.ptsOpen=true;render()}
   else if(a==='end'){const j=S.jobs.find(x=>x.id===id),e2=draft.end;
     if(j&&!isForm(j.machine)&&mat(j.materialId)&&!e2.pieces.length&&!e2.noLeft){setMsg('Choose the leftover first: “There is leftover” (add the pieces) or “No leftover”.');render();document.querySelector('.lochoice')?.scrollIntoView({block:'center'});return}
     {const k=e2.pieces.findIndex(p=>shapeProblem(p));if(k>=0){setMsg(`Leftover piece ${k+1}: ${shapeProblem(e2.pieces[k])}.`);render();return}}
     const used=(j.plates||[]).filter(pid=>(e2.used||[]).includes(pid));for(const pid of used){const p=plate(pid);if(p){p.status='used';p.usedBy=j.id;p.usedAt=Date.now()}}
-    const ids=[];for(const p of e2.pieces){const pid=nextId('P-',S.plates,0);const sh=shapeOf(p),dd={};for(const k of (sh==='poly'?[]:SHAPES[sh].f))dd[k]=num(p.d[k]);if(sh==='poly')dd.pts=p.d.pts;S.plates.push({id:pid,materialId:j.materialId,shape:sh,d:withBox(sh,dd),status:p.keep==='keep'?'available':'scrap',origin:'offcut',fromJob:j.id,createdAt:Date.now()});ids.push(pid)}
+    const ids=[];for(const p of e2.pieces){const pid=nextId('P-',S.plates,0);const sh=shapeOf(p),dd={};for(const k of (sh==='poly'?[]:SHAPES[sh].f))dd[k]=num(p.d[k]);if(sh==='poly'){dd.pts=p.d.pts;if(p.d.holes&&p.d.holes.length)dd.holes=p.d.holes}S.plates.push({id:pid,materialId:j.materialId,shape:sh,d:withBox(sh,dd),status:p.keep==='keep'?'available':'scrap',origin:'offcut',fromJob:j.id,createdAt:Date.now()});ids.push(pid)}
     if((j.lines||[]).length>1&&e2.lr){e2.good=e2.lr.reduce((x,r)=>x+num(r.good),0);e2.rej=e2.lr.reduce((x,r)=>x+num(r.rej),0)}
     j.status='done';j.endedAt=Date.now();j.result={good:num(e2.good),rej:num(e2.rej),used,leftovers:ids,...(ids.length?{}:{noLeftover:true}),...((j.lines||[]).length>1&&e2.lr?{lines:j.lines.map((l,i)=>({no:l.no,good:num(e2.lr[i]?.good),rej:num(e2.lr[i]?.rej)}))}:{})};draft.end={jobId:''};
     const mt=!isForm(j.machine)?mat(j.materialId):null,left=mt?platesOf(mt.id,'available').length:-1,bj=makeBendJob(j);setMsg(`${j.id} finished. ${used.length} plate(s) used${ids.length?`, ${ids.length} leftover piece(s) recorded`:''}.${bj?` Bending job ${bj.id} (${bj.qty} pieces) sent to the Bending queue.`:''}`);save()}
