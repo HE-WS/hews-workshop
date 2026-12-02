@@ -373,6 +373,15 @@ function shapeSVG(shape,d){
 function shapeIcon(sh){const demo={rect:{L:150,W:100},L:{L:150,W:100,a:60,b:45},chamf:{L:150,W:100,a:55,b:50},U:{L:150,W:100,a:60,b:50},tri:{L:150,W:100},tri2:{L:150,W:100,c:55},trap:{L:150,W:100,T:80},rtrap:{L:150,W:100,T:80},circle:{D:100},semi:{D:150},ring:{D:100,h:45},rhole:{L:150,W:100,h:45},poly:{pts:[[0,30],[60,0],[150,20],[130,100],[40,90]]}}[sh];
   const g=geom(sh,demo),b=bbox(g.o),s=Math.min(52/b.L,34/b.W),ox=(56-b.L*s)/2,oy=(38-b.W*s)/2,path=pts=>'M'+pts.map(([x,y])=>(ox+(x-b.x)*s).toFixed(1)+' '+(oy+(y-b.y)*s).toFixed(1)).join('L')+'Z';
   return `<svg viewBox="0 0 56 38" aria-hidden="true"><path d="${path(g.o)}${(g.h||[]).map(path).join('')}"/></svg>`}
+function fitPts(i,p){const pts=p.d.pts;const mx=Math.min(...pts.map(q=>q[0])),my=Math.min(...pts.map(q=>q[1]));
+  if(mx<0||my<0)pts.forEach(q=>{if(mx<0)q[0]-=mx;if(my<0)q[1]-=my});pts.forEach(q=>{q[0]=Math.round(q[0]);q[1]=Math.round(q[1])});
+  const sv=document.querySelector(`svg[data-board="${i}"]`),BL=sv?+sv.dataset.bl:0,BW=sv?+sv.dataset.bw:0,X=Math.max(...pts.map(q=>q[0])),Y=Math.max(...pts.map(q=>q[1]));
+  const up=v=>Math.ceil((v+100)/100)*100;if(X>BL||Y>BW)p.board={...(p.board||{}),L:Math.max(BL,X>BL?up(X):BL),W:Math.max(BW,Y>BW?up(Y):BW)}}
+function setSide(i,p,k,L){const pts=p.d.pts,n=pts.length;if(L<=0)return;const a=pts[k].slice(),b=pts[(k+1)%n],dx=b[0]-a[0],dy=b[1]-a[1],cur=Math.hypot(dx,dy);if(!cur)return;
+  const ux=dx/cur,uy=dy/cur,d=L-cur;   // stretch: every corner at or beyond the end of this side moves along it, the rest stay
+  for(const q of pts){const pr=(q[0]-a[0])*ux+(q[1]-a[1])*uy;if(pr>=cur-0.5){q[0]+=ux*d;q[1]+=uy*d}}fitPts(i,p)}
+function setOverall(i,p,kind,v){const pts=p.d.pts,xs=pts.map(q=>q[0]),ys=pts.map(q=>q[1]),mnx=Math.min(...xs),mny=Math.min(...ys),w=Math.max(...xs)-mnx,h=Math.max(...ys)-mny;
+  if(v<=0)return;if(kind==='w'&&w>0)pts.forEach(q=>q[0]=mnx+(q[0]-mnx)*v/w);if(kind==='h'&&h>0)pts.forEach(q=>q[1]=mny+(q[1]-mny)*v/h);fitPts(i,p)}
 /* drawing board for a piece the operator draws: tap the corners in order */
 function drawBoard(i,p,j){const d=p.d||{},pts=d.pts||[],bd=p.board||{};
   const fp=(j&&j.plates||[]).map(plate).filter(Boolean)[0],BL=num(bd.L)||Math.max(1000,num(fp&&fp.d&&fp.d.L)||3000),BW=num(bd.W)||Math.max(500,num(fp&&fp.d&&fp.d.W)||1500);
@@ -382,7 +391,7 @@ function drawBoard(i,p,j){const d=p.d||{},pts=d.pts||[],bd=p.board||{};
   for(let y=0;y<=BW+0.1;y+=step){const big=Math.round(y/step)%5===0;g+=`<line class="${big?'g2':'g'}" x1="${x0}" y1="${(y0+y*s).toFixed(1)}" x2="${(x0+BL*s).toFixed(1)}" y2="${(y0+y*s).toFixed(1)}"/>`}
   const P=pts.map(([x,y])=>[x0+num(x)*s,y0+num(y)*s]);
   let sh='';if(P.length>=3)sh+=`<path class="pl" d="M${P.map(p=>p[0].toFixed(1)+' '+p[1].toFixed(1)).join('L')}Z"/>`;else if(P.length===2)sh+=`<line class="ln" x1="${P[0][0]}" y1="${P[0][1]}" x2="${P[1][0]}" y2="${P[1][1]}"/>`;
-  P.forEach((q,k)=>{if(P.length<2||(k===P.length-1&&P.length<3))return;const r=P[(k+1)%P.length],a=pts[k],c=pts[(k+1)%pts.length],len=Math.round(Math.hypot(num(c[0])-num(a[0]),num(c[1])-num(a[1])));sh+=`<text class="lt" x="${((q[0]+r[0])/2).toFixed(1)}" y="${((q[1]+r[1])/2-4).toFixed(1)}" text-anchor="middle">${len}</text>`});
+  P.forEach((q,k)=>{if(P.length<2||(k===P.length-1&&P.length<3))return;const r=P[(k+1)%P.length],a=pts[k],c=pts[(k+1)%pts.length],len=Math.round(Math.hypot(num(c[0])-num(a[0]),num(c[1])-num(a[1])));sh+=`<text class="lt" x="${((q[0]+r[0])/2).toFixed(1)}" y="${((q[1]+r[1])/2-4).toFixed(1)}" text-anchor="middle">${P.length>=3?String.fromCharCode(65+k%26)+' ':''}${len}</text>`});
   P.forEach((q,k)=>{sh+=`<circle class="${k===0?'pt0':'pt'}" cx="${q[0].toFixed(1)}" cy="${q[1].toFixed(1)}" r="${k===0?7:5}"/>`});
   const cross=pts.length>=3&&polyCrosses(pts);
   return `<div class="drw"><div class="row" style="align-items:flex-end;gap:10px"><div><b>Draw the piece</b><div class="small mut">Tap the corners one after another, all the way round. Each square = ${step} mm (bold lines every ${step*5} mm). Lengths in mm show on each side.</div></div><span class="sp"></span>
@@ -391,6 +400,10 @@ function drawBoard(i,p,j){const d=p.d||{},pts=d.pts||[],bd=p.board||{};
     <svg class="ed" viewBox="0 0 ${VW} ${(y0*2+BW*s).toFixed(0)}" data-board="${i}" data-s="${s}" data-step="${step}" data-bl="${BL}" data-bw="${BW}" role="img" aria-label="Drawing board ${BL} by ${BW} mm, ${pts.length} corners">${g}${sh}</svg>
     ${cross?'<div class="warn" style="margin-top:8px">The lines cross each other — move or delete a corner.</div>':''}
     <div class="row" style="margin-top:8px"><button class="sm" data-act="polyUndo" data-i="${i}"${pts.length?'':' disabled'}>↶ Undo last corner</button><button class="sm" data-act="polyClear" data-i="${i}"${pts.length?'':' disabled'}>Clear</button><span class="sp"></span><span class="small mut">${pts.length} corner${pts.length===1?'':'s'}${pts.length>=3&&!cross?` · ${f2(shoe(pts.map(q=>[num(q[0]),num(q[1])]))/1e6)} m²`:''}</span></div>
+    ${pts.length>=3?(()=>{const Q=pts.map(q=>[num(q[0]),num(q[1])]),xs=Q.map(q=>q[0]),ys=Q.map(q=>q[1]),OW=Math.round(Math.max(...xs)-Math.min(...xs)),OH=Math.round(Math.max(...ys)-Math.min(...ys)),n=Q.length;
+      return `<div class="dimbox" style="margin-top:10px;padding:10px;border:1px solid var(--line);border-radius:8px"><b>Change the dimensions</b><div class="small mut">Type a new length and press Enter (or tap outside). Everything beyond the end of that side moves with it, so straight edges stay straight.</div>
+      <div class="row" style="gap:10px;margin-top:8px;align-items:flex-end"><div><label class="small" for="ovw${i}">Overall length mm</label><input id="ovw${i}" type="number" min="1" data-ov="${i}" data-k="w" value="${OW}" style="max-width:120px"></div><div><label class="small" for="ovh${i}">Overall width mm</label><input id="ovh${i}" type="number" min="1" data-ov="${i}" data-k="h" value="${OH}" style="max-width:120px"></div><span class="small mut">stretches the whole shape</span></div>
+      <table class="xl" style="margin-top:8px"><thead><tr><th>Side</th><th>Corners</th><th>Length mm</th></tr></thead><tbody>${Q.map((a,k)=>{const b=Q[(k+1)%n],L=Math.round(Math.hypot(b[0]-a[0],b[1]-a[1]));return `<tr><td class="rn">${String.fromCharCode(65+k%26)}</td><td class="small">${k+1} → ${(k+1)%n+1}</td><td><input type="number" min="1" data-sl="${i}" data-n="${k}" value="${L}" aria-label="Side ${String.fromCharCode(65+k%26)} length"></td></tr>`}).join('')}</tbody></table></div>`})():''}
     ${pts.length?`<details style="margin-top:8px"${p.ptsOpen?' open':''} data-ptsopen="${i}"><summary class="small">Type exact corner positions (mm)</summary><table class="xl" style="margin-top:6px"><thead><tr><th>#</th><th>From left</th><th>From top</th><th></th></tr></thead><tbody>${pts.map((q,k)=>`<tr><td class="rn">${k+1}</td><td><input type="number" data-pt="${i}" data-n="${k}" data-c="0" value="${esc(num(q[0]))}" aria-label="Corner ${k+1} from left"></td><td><input type="number" data-pt="${i}" data-n="${k}" data-c="1" value="${esc(num(q[1]))}" aria-label="Corner ${k+1} from top"></td><td><button class="sm" data-act="polyDel" data-i="${i}" data-n="${k}" aria-label="Delete corner ${k+1}">×</button></td></tr>`).join('')}</tbody></table></details>`:''}</div>`}
 
 /* ---------- Planner ---------- */
@@ -1276,13 +1289,15 @@ document.addEventListener('input',e=>{
 document.addEventListener('change',e=>{
   const t=e.target,d=t.dataset;
   if(d.bd!=null&&d.k){const p=draft.end.pieces[+d.bd];if(p){p.board={...(p.board||{}),[d.k]:Math.max(100,num(t.value))};render()}}
+  else if(d.sl!=null){const p=draft.end.pieces[+d.sl];if(p&&p.d.pts){setSide(+d.sl,p,+d.n,num(t.value));render()}}
+  else if(d.ov!=null){const p=draft.end.pieces[+d.ov];if(p&&p.d.pts){setOverall(+d.ov,p,d.k,num(t.value));render()}}
   else if(d.pt!=null){const p=draft.end.pieces[+d.pt];if(p&&p.d.pts&&p.d.pts[+d.n]){p.d.pts[+d.n][+d.c]=Math.max(0,Math.round(num(t.value)));p.ptsOpen=true;render()}}
   if(d.cimpf&&t.files&&t.files[0]){const f=t.files[0];t.value='';readCountSheet(f).then(r=>{if(!r.pcs.length){setMsg('No plates found in that sheet. Each material needs L(mm) and W(mm) columns under its name.');draft.cimp=null}else draft.cimp=r;render()}).catch(e=>{setMsg('Could not read that Excel file: '+(e&&e.message||'error'));render()});return}
   if(d.oimpf&&t.files&&t.files[0]){const f=t.files[0];t.value='';readOrderSheet(f).then(r=>{if(!r.on.length&&!r.to.length){setMsg('No plate lines found in that sheet. Check the columns: Grade, Thickness, Width, Length, PCS, ETA.');draft.oimp=null}else draft.oimp=r;render()}).catch(e=>{setMsg('Could not read that Excel file: '+(e&&e.message||'error'));render()});return}
   if(d.imp&&t.files&&t.files[0]){const f=t.files[0];t.value='';f.text().then(txt=>{let j;try{j=JSON.parse(txt)}catch(e){setMsg('That file is not a valid state.json.');render();return}
       if(!j||!Array.isArray(j.materials)||!Array.isArray(j.plates)){setMsg('That file does not look like the workshop data (state.json).');render();return}
       delete j.auth;delete j._seeded;draft.imp={data:j,sum:`${(j.materials||[]).length} materials, ${(j.plates||[]).length} plates, ${(j.jobs||[]).length} jobs, ${(j.acc||[]).length} accessories`};render()});return}
-  if(d.bd!=null||d.pt!=null)return;
+  if(d.bd!=null||d.pt!=null||d.sl!=null||d.ov!=null)return;
   if(t.type==='file'&&d.wpup){const f=t.files&&t.files[0];t.value='';if(f)wpUpload(f);return}
   if(t.type==='file'){const files=[...t.files||[]],tg=d.up;t.value='';if(!files.length)return;
     uploadFiles(files.slice(0,tg==='bph'?1:20),pid=>{if(tg==='bph'){draft.job.bph=pid}else if(tg==='draft')draft.job.photos.push(pid);else{const j=S.jobs.find(x=>x.id===tg);if(j){j.photos=[...(j.photos||[]),pid];save()}}});return}
