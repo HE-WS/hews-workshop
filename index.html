@@ -291,7 +291,7 @@ const pDesc=p=>{const d=p.d||{},sh=shapeOf(p);switch(sh){
   case 'chamf':return `${d.L}×${d.W} corner cut ${d.a}×${d.b}`;case 'U':return `${d.L}×${d.W} notch ${d.a}×${d.b}`;
   case 'trap':case 'rtrap':return `${d.L}/${d.T}×${d.W} trapezoid`;case 'circle':return `Ø${d.D} disc`;case 'semi':return `Ø${d.D} half circle`;
   case 'ring':return `Ø${d.D} ring, hole Ø${d.h}`;case 'rhole':return `${d.L}×${d.W} hole Ø${d.h}`;
-  case 'poly':return `${d.L}×${d.W} drawn (${(d.pts||[]).length} corners)`;default:return `${d.L}×${d.W}`}};
+  case 'poly':{const P=(d.pts||[]).map(q=>[num(q[0]),num(q[1])]),bw=P.length?Math.round(Math.max(...P.map(q=>q[0]))-Math.min(...P.map(q=>q[0]))):0,bh=P.length?Math.round(Math.max(...P.map(q=>q[1]))-Math.min(...P.map(q=>q[1]))):0;return `${num(d.L)||bw}×${num(d.W)||bh} drawn (${P.length} corners)`}default:return `${d.L}×${d.W}`}};
 const plate=id=>S.plates.find(p=>p.id===id);
 const rset=()=>new Set(S.jobs.filter(j=>j.status!=='done').flatMap(j=>j.plates||[]));
 const platesOf=(mid,st)=>S.plates.filter(p=>p.materialId===mid&&(!st||p.status===st));
@@ -653,12 +653,30 @@ function vPlates(){
   <div class="form" style="margin:14px 0 18px;max-width:900px"><div><label for="fm">Material</label><select id="fm" data-pf="mat">${matOpts(f.mat,'All materials')}</select></div>
   <div><label for="fs">Status</label><select id="fs" data-pf="st">${[['available','In stock'],['ordered','On order'],['used','Used'],['scrap','Scrap'],['','All']].map(([v,l])=>`<option value="${v}"${v===f.st?' selected':''}>${l}</option>`).join('')}</select></div>
   <div><label for="fo">Origin</label><select id="fo" data-pf="or">${[['','All'],['purchase','Bought plates'],['offcut','Offcuts from jobs']].map(([v,l])=>`<option value="${v}"${v===f.or?' selected':''}>${l}</option>`).join('')}</select></div></div>
-  <div class="row" style="align-items:center;margin-bottom:8px"><p class="small mut" style="margin:0">${list.length} plate(s) · ${f2(sumA(list))} m² · ${(list.reduce((x,p)=>x+kg(p),0)/1000).toFixed(2)} t</p><span class="sp"></span>${dls&&list.length?`<button class="go" data-act="xlsP">Export to Excel</button>`:''}</div>`;
+  <div class="row" style="align-items:center;margin-bottom:8px"><p class="small mut" style="margin:0">${list.length} plate(s) · ${f2(sumA(list))} m² · ${(list.reduce((x,p)=>x+kg(p),0)/1000).toFixed(2)} t</p><span class="sp"></span>${dls&&list.length?`<button data-act="dxfAll" title="All plates in this list in one DXF, side by side, with labels">Export to DXF</button><button class="go" data-act="xlsP">Export to Excel</button>`:''}</div>`;
   if(!list.length)return o+`<div class="empty">No plates match.</div>`;
   return o+`<div class="rgrid">${list.map(p=>`<div class="ticket"><div class="row"><span class="tno">${esc(p.id)}</span><span class="sp"></span><span class="chip${p.status==='scrap'?' bad':''}">${ST[p.status]||esc(p.status)}${rs.has(p.id)&&p.status==='available'?' · reserved':''}</span></div>${shapeSVG(p.shape,p.d||{})}
   <div style="font-weight:600">${esc(mName(mat(p.materialId)))} · ${esc(pDesc(p))}</div><div class="small mut">${f2(area(p))} m² · ${kg(p).toFixed(0)} kg · ${p.origin==='offcut'?`offcut from ${esc(p.fromJob||'—')}`:'bought plate'}${p.createdAt?' · '+esc(tm(p.createdAt)):''}</div>
-  ${p.status==='available'&&!rs.has(p.id)?`<div class="row" style="margin-top:8px"><span class="sp"></span><button class="sm${armed===p.id?' arm':''}" data-act="scrap" data-id="${esc(p.id)}">${armed===p.id?'Tap again to scrap':'Send to scrap'}</button></div>`:p.status==='ordered'?`<div class="row" style="margin-top:8px"><span class="sp"></span><button class="sm" data-act="arrived" data-id="${esc(p.id)}">Arrived</button></div>`:''}</div>`).join('')}</div>`;
+  <div class="row" style="margin-top:8px">${dls?`<button class="sm" data-act="dxfP" data-id="${esc(p.id)}" title="Download this shape as a DXF file (mm)">⬇ DXF</button>`:''}<span class="sp"></span>${p.status==='available'&&!rs.has(p.id)?`<button class="sm${armed===p.id?' arm':''}" data-act="scrap" data-id="${esc(p.id)}">${armed===p.id?'Tap again to scrap':'Send to scrap'}</button>`:p.status==='ordered'?`<button class="sm" data-act="arrived" data-id="${esc(p.id)}">Arrived</button>`:''}</div></div>`).join('')}</div>`;
 }
+
+/* ---------- DXF export (R12, mm) ---------- */
+function dxfGeo(p){const d=p.d||{},sh=p.shape||'rect',g=geom(sh,d),C=[],P=[];const D=num(d.D),L=num(d.L),W=num(d.W),h=num(d.h);
+  if((sh==='circle'||sh==='ring')&&D>0)C.push([D/2,D/2,D/2]);else if((g.o||[]).length>=3)P.push(g.o);
+  if(sh==='ring'&&h>0)C.push([D/2,D/2,h/2]);else if(sh==='rhole'&&h>0)C.push([L/2,W/2,h/2]);else (g.h||[]).forEach(x=>{if(x.length>=3)P.push(x)});
+  const ys=[...P.flat().map(q=>num(q[1])),...C.map(c=>c[1]+c[2])],xs=[...P.flat().map(q=>num(q[0])),...C.map(c=>c[0]+c[2])];
+  return {P,C,w:xs.length?Math.max(...xs):0,h:ys.length?Math.max(...ys):0}}
+function dxfDoc(list,labels){const n=v=>(Math.round(v*1000)/1000).toString();let e='',ox=0;const t=(...a)=>{e+=a.join('\n')+'\n'};
+  for(const p of list){const G=dxfGeo(p),H=G.h;if(!G.P.length&&!G.C.length)continue;
+    for(const poly of G.P){t('0','POLYLINE','8','PLATE','66','1','70','1','10','0','20','0','30','0');for(const [x,y] of poly)t('0','VERTEX','8','PLATE','10',n(ox+num(x)),'20',n(H-num(y)),'30','0');t('0','SEQEND','8','PLATE')}
+    for(const [cx,cy,r] of G.C)t('0','CIRCLE','8','PLATE','10',n(ox+cx),'20',n(H-cy),'30','0','40',n(r));
+    if(labels){const m=mat(p.materialId),th=Math.max(20,Math.min(80,G.w/25));t('0','TEXT','8','TEXT','10',n(ox),'20',n(-th*1.8),'30','0','40',n(th),'1',`${p.id} ${m?mName(m):''} ${pDesc(p)}`.replace(/[\r\n]/g,' ').slice(0,200))}
+    ox+=G.w+150}
+  return `0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1009\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n${e}0\nENDSEC\n0\nEOF\n`}
+const dxfName=s=>String(s).replace(/[^A-Za-z0-9._-]+/g,'_').replace(/_+/g,'_').replace(/^_|_$/g,'');
+async function exportDxf(list,fname,labels){if(!dls){setMsg('Downloads are not available here.');render();return}
+  const txt=dxfDoc(list,labels);if(!/POLYLINE|CIRCLE/.test(txt)){setMsg('No shape to export.');render();return}
+  try{await dls.save({filename:fname,data:new Blob([txt],{type:'application/dxf'})});setMsg(`Saved ${fname}.`)}catch(e){setMsg('Could not save the DXF file.')}render()}
 
 /* ---------- Order ---------- */
 const mk=m=>m.type+'|'+(m.grade||'');
@@ -1514,6 +1532,8 @@ document.addEventListener('click',e=>{
   else if(a==='of'){draft.of=id||'';render()}
   else if(a==='xls'){exportXls()}
   else if(a==='xlsP'){exportPlates()}
+  else if(a==='dxfP'){const p=plate(id);if(p){const m=mat(p.materialId);exportDxf([p],dxfName(`${p.id}_${m?mName(m):''}_${pDesc(p)}`)+'.dxf',false)}}
+  else if(a==='dxfAll'){const L=plateList();exportDxf(L,`Plates_${new Date().toISOString().slice(0,10)}.dxf`,true)}
   else if(a==='jlMode'){draft.job.lmode=id;render()}
   else if(a==='oimpGo'){oimpApply()}
   else if(a==='cimpGo'){cimpApply()}
