@@ -987,10 +987,13 @@ function histDaily(){const inR=hRange(),D=new Map(),get=k=>{if(!D.has(k))D.set(k
   for(const l of (S.accLog||[]))if(l.delta<0&&inR(l.t))get(dayKey(l.t)).acc+=-l.delta;
   for(const l of (S.ordLog||[]))if(inR(l.t)){const r=get(dayKey(l.t));if(l.type==='ordered')r.ordered+=l.qty;if(l.type==='received'&&!l.undone)r.received+=l.qty}
   return [...D.values()].sort((a,b)=>b.k.localeCompare(a.k))}
+function hm2Cell(r){const k=r.job+'|'+r.li;
+  if(draft.hEd===k)return `<input type="number" step="0.01" min="0" id="hm2" value="${+num(r.m2).toFixed(3)}" style="max-width:100px;min-height:36px" aria-label="New m²" data-hm2k="${esc(k)}"> <button class="sm go" data-act="hm2Save" data-id="${esc(k)}">Save</button> <button class="sm" data-act="hm2X">Cancel</button>`;
+  return `${f2(r.m2)}${r.share&&r.share<1?` <span class="small mut">(${Math.round(r.share*100)}% of sheet)</span>`:''}${r.edited?' <span class="small mut" title="Changed in History">✎ edited</span>':''} <button class="sm" data-act="hm2Ed" data-id="${esc(k)}" aria-label="Change m²" title="Change m²">✎</button>`}
 function histUse(){const inR=hRange(),A=new Map();
   for(const j of S.jobs){if(isForm(j.machine)||j.status!=='done'||!j.endedAt||!inR(j.endedAt))continue;const used=((j.result&&j.result.used)||[]).map(plate).filter(Boolean),lefts=((j.result&&j.result.leftovers)||[]).map(plate).filter(Boolean),tot=jobM2(j);
     for(const l of (j.lines||[])){const no=String(l.no||'').trim();if(!no)continue;const k=no.toUpperCase();if(!A.has(k))A.set(k,{no,m2:0,rows:[]});const a=A.get(k),m2=num(l.m2);a.m2+=m2;
-      a.rows.push({t:j.endedAt,st:j.startedAt,job:j.id,machine:j.machine,mat:mName(mat(j.materialId)),m2,share:tot>0?m2/tot:0,sheetM2:tot,plates:used,pa:sumA(used),kept:lefts.filter(p=>p.status!=='scrap'),scrap:lefts.filter(p=>p.status==='scrap'),others:(j.lines||[]).filter(x=>x!==l).map(x=>x.no)})}}
+      a.rows.push({li:(j.lines||[]).indexOf(l),edited:l.m2Was!=null,t:j.endedAt,st:j.startedAt,job:j.id,machine:j.machine,mat:mName(mat(j.materialId)),m2,share:tot>0?m2/tot:0,sheetM2:tot,plates:used,pa:sumA(used),kept:lefts.filter(p=>p.status!=='scrap'),scrap:lefts.filter(p=>p.status==='scrap'),others:(j.lines||[]).filter(x=>x!==l).map(x=>x.no)})}}
   return [...A.values()].sort((a,b)=>Math.max(...b.rows.map(r=>r.t))-Math.max(...a.rows.map(r=>r.t)))}
 
 /* ---------- Stock usage history (plate m² taken from stock, per plate type and date) ---------- */
@@ -1063,7 +1066,7 @@ function vHist(){
   o+=`<div style="max-width:340px;margin-bottom:12px"><label for="hq">Search job number</label><input id="hq" data-hd="hq" value="${esc(draft.hq||'')}" placeholder="e.g. 24-101"></div>`;
   if(!list.length)return o+`<div class="empty">No finished Plasma or Laser sheets with job numbers for these dates yet.</div>`;
   return o+list.map(a=>`<div class="panel" style="margin-bottom:12px"><div class="row"><h3>Job number ${esc(a.no)}</h3><span class="sp"></span><b>${f2(a.m2)} m²</b><span class="small mut">on ${a.rows.length} sheet${a.rows.length>1?'s':''}</span></div>
-    <div class="scroll"><table class="xl"><thead><tr><th>Start</th><th>End</th><th>Duration</th><th>Sheet</th><th>Machine</th><th>Material</th><th>Job m²</th><th>Plates used</th><th>Offcuts kept</th><th>Scrap</th><th>Shared with</th></tr></thead><tbody>${a.rows.sort((x,y)=>x.t-y.t).map(r=>`<tr>${[dtm(r.st),dtm(r.t),durTxt(r.st,r.t),r.job,MN(r.machine),r.mat,f2(r.m2)+(r.share&&r.share<1?` (${Math.round(r.share*100)}% of sheet)`:''),r.plates.map(p=>p.id+' '+pDesc(p)).join(', ')+(r.plates.length?` = ${f2(r.pa)} m²`:''),r.kept.map(p=>p.id+' '+pDesc(p)).join(', ')||'—',r.scrap.map(p=>pDesc(p)).join(', ')||'—',r.others.join(', ')||'—'].map(v=>`<td style="padding:6px 8px">${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></div>`).join('');
+    <div class="scroll"><table class="xl"><thead><tr><th>Start</th><th>End</th><th>Duration</th><th>Sheet</th><th>Machine</th><th>Material</th><th>Job m²</th><th>Plates used</th><th>Offcuts kept</th><th>Scrap</th><th>Shared with</th></tr></thead><tbody>${a.rows.sort((x,y)=>x.t-y.t).map(r=>`<tr>${[dtm(r.st),dtm(r.t),durTxt(r.st,r.t),r.job,MN(r.machine),r.mat,'',r.plates.map(p=>p.id+' '+pDesc(p)).join(', ')+(r.plates.length?` = ${f2(r.pa)} m²`:''),r.kept.map(p=>p.id+' '+pDesc(p)).join(', ')||'—',r.scrap.map(p=>pDesc(p)).join(', ')||'—',r.others.join(', ')||'—'].map((v,ci)=>`<td style="padding:6px 8px${ci===6?';white-space:nowrap':''}">${ci===6?hm2Cell(r):esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></div>`).join('');
 }
 
 /* ---------- Professional Excel reports (ExcelJS) ---------- */
@@ -1469,7 +1472,7 @@ document.addEventListener('pointerdown',e=>{const sv=e.target.closest&&e.target.
 document.addEventListener('pointermove',e=>{if(!phDrag)return;const sv=document.querySelector(`svg[data-phb="${phDrag.i}"]`),p=draft.end&&draft.end.pieces[phDrag.i];if(!sv||!p||!p.ph)return;
   const q=svgPt(sv,e);p.ph.pts[phDrag.k]=[Math.round(Math.max(0,Math.min(p.ph.w,q.x))),Math.round(Math.max(0,Math.min(p.ph.h,q.y)))];if(!phRaf)phRaf=requestAnimationFrame(()=>{phRaf=0;render()})});
 document.addEventListener('pointerup',()=>{if(phDrag){phDrag=null;render()}});
-document.addEventListener('keydown',e=>{const t=e.target;if(e.key!=='Enter'||!t.dataset||t.dataset.wl==null)return;e.preventDefault();
+document.addEventListener('keydown',e=>{const t=e.target;if(e.key==='Enter'&&t.id==='hm2'){e.preventDefault();$('[data-act=hm2Save]')?.click();return}if(e.key==='Escape'&&t.id==='hm2'){draft.hEd='';render();return}if(e.key!=='Enter'||!t.dataset||t.dataset.wl==null)return;e.preventDefault();
   const i=+t.dataset.wl,k=+t.dataset.n,p=draft.end&&draft.end.pieces[i];if(!p||!p.walk||!p.walk[k])return;p.walk[k].l=Math.max(0,Math.round(num(t.value)));
   if(k===p.walk.length-1&&p.walk[k].l>0){const nd=WORD[(WORD.indexOf(p.walk[k].d)+2)%8];p.walk.push({d:nd,l:''})}
   walkApply(i,p);render();$(`[data-wl="${i}"][data-n="${k+1}"]`)?.focus()});
@@ -1543,6 +1546,13 @@ document.addEventListener('click',e=>{
   else if(a==='impX'){draft.imp=null;armed='';render()}
   else if(a==='impGo'){if(!draft.imp||!window.HE_IMPORT||!isAdmin())return;if(armed!=='imp'){armed='imp';render();return}armed='';const im=draft.imp;draft.imp=null;setMsg('Importing…');render();
     window.HE_IMPORT(im.data).then(()=>{setMsg('Data imported: '+im.sum+'.');render()}).catch(e=>{setMsg('Import failed: '+(e&&e.message||e));render()})}
+  else if(a==='hm2Ed'){draft.hEd=id;render();const el=$('#hm2');if(el){el.focus();el.select()}}
+  else if(a==='hm2X'){draft.hEd='';render()}
+  else if(a==='hm2Save'){const [jid,li]=String(id).split('|'),j=S.jobs.find(x=>x.id===jid),l=j&&(j.lines||[])[+li],el=$('#hm2'),v=Math.round(num(el&&el.value)*1000)/1000;
+    if(!l||!el||el.value===''||v<0){setMsg('Type the new m² (0 or more).');render();return}
+    const was=num(l.m2);if(Math.abs(was-v)<1e-9){draft.hEd='';render();return}
+    if(l.m2Was==null)l.m2Was=was;l.m2=v;delete l.L;delete l.W;delete l.n;(j.m2Log||(j.m2Log=[])).push({t:Date.now(),no:l.no,from:was,to:v,by:(typeof srv!=='undefined'&&srv&&srv.me&&srv.me.name)||''});
+    draft.hEd='';setMsg(`Job number ${l.no} on ${j.id}: ${f2(was)} → ${f2(v)} m².`);save()}
   else if(a==='doneOpen'){draft.doneOpen=draft.doneOpen===id?'':id;render()}
   else if(a==='jobEdit'||a==='jobEditX'){const dj=draft.job;if(a==='jobEditX'){Object.assign(dj,{editId:'',part:'',program:'',plates:[],die:'',punch:'',dia:'',bend:'',bitems:[{name:'',qty:''}],bph:'',photos:[],nlines:1,lines:[{no:'',m2:''}],lmode:'m2'});setMsg('Edit cancelled.');render();return}
     const j=S.jobs.find(x=>x.id===id);if(!j||(j.status!=='queued'&&j.status!=='running')){setMsg('Finished jobs cannot be edited.');render();return}
