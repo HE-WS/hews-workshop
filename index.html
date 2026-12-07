@@ -299,6 +299,11 @@ const sumA=arr=>arr.reduce((x,p)=>x+area(p),0);
 const jNeed=j=>(j.lines||[]).reduce((x,l)=>x+num(l.m2),0);
 const pendMat=j=>j.status==='queued'&&!isForm(j.machine)&&!!j.materialId&&!!mat(j.materialId)&&!(j.plates||[]).map(plate).some(p=>p&&p.status==='available');
 function pendInfo(j){const need=jNeed(j),on=S.plates.filter(p=>p.materialId===j.materialId&&p.status==='ordered'),eta=on.map(p=>p.eta).filter(Boolean).sort()[0];return `${need?'needs '+f2(need)+' m² · ':''}${on.length?`${on.length} plate(s) on order${eta?' · ETA '+etaTxt(eta):''}`:'none on order'}`}
+const normNo=v=>String(v==null?'':v).split(',').map(x=>{x=x.trim();if(!x)return x;if(/^E-00/i.test(x))return 'E-00'+x.slice(4);return /^\d/.test(x)?'E-00'+x:x}).filter((x,i,a)=>x||a.length===1).join(', ');
+function fixNos(){let n=0;const f=o=>{if(!o||o.no==null)return;const v=normNo(o.no);if(v!==o.no){o.no=v;n++}};
+  for(const j of S.jobs||[]){(j.lines||[]).forEach(f);((j.result&&j.result.lines)||[]).forEach(f);(j.m2Log||[]).forEach(f)}
+  for(const e of S.events||[])if(e.nos){const v=normNo(e.nos);if(v!==e.nos){e.nos=v;n++}}
+  return n}
 function autoFill(){const done=[],rs=rset();
   for(const j of S.jobs.filter(pendMat).sort((a,b)=>num(a.created)-num(b.created))){
     const free=S.plates.filter(p=>p.materialId===j.materialId&&p.status==='available'&&!rs.has(p.id));if(!free.length)continue;
@@ -350,7 +355,7 @@ async function uploadFiles(files,done){if(!assets)return;busy+=files.length;setM
   for(const f of files){try{const r=await assets.upload(await shrink(f),{type:'image/jpeg'});done(r.id)}catch(e){setMsg('Photo upload failed: '+(e&&(e.code||e.message)||'error'))}busy--}
   if(!busy)setMsg('Photo(s) added.');render()}
 
-function save(){const af=autoFill();if(af.length)setMsg((msg?msg+' ':'')+'Material ready, plates assigned automatically: '+af.join('; ')+'.');render();if(!ref)return;const body=JSON.parse(JSON.stringify(S));q=q.then(()=>ref.set(body)).catch(e=>{msg='Could not save: '+(e&&(e.message||e.code)||'error');render()})}
+function save(){fixNos();const af=autoFill();if(af.length)setMsg((msg?msg+' ':'')+'Material ready, plates assigned automatically: '+af.join('; ')+'.');render();if(!ref)return;const body=JSON.parse(JSON.stringify(S));q=q.then(()=>ref.set(body)).catch(e=>{msg='Could not save: '+(e&&(e.message||e.code)||'error');render()})}
 
 function shapeSVG(shape,d){
   shape=SHAPES[shape]?shape:'rect';d=d||{};const g=geom(shape,d),o0=g.o||[];
@@ -617,7 +622,7 @@ function selTxt(){const ps=draft.job.plates.map(plate).filter(Boolean);return ps
 function plTxt(j){const ps=(j.plates||[]).map(plate).filter(Boolean);return ps.length?`${ps.map(p=>p.id).join(', ')} (${f2(sumA(ps))} m²)`:''}
 function fitLines(dj){const n=isForm(dj.machine)?1:Math.min(20,Math.max(1,Math.round(num(dj.nlines))||1));dj.lines=dj.lines||[];while(dj.lines.length<n)dj.lines.push({no:'',m2:''});dj.lines.length=n;return n}
 function jobNoGrid(dj,isBend){const n=fitLines(dj),lw=dj.lmode==='lw';
-  if(isBend)return `<div class="form" style="margin-top:12px;max-width:340px"><div><label for="jl0no">Job number</label><input id="jl0no" data-jl="0" data-k="no" value="${esc(dj.lines[0].no)}" placeholder="e.g. 24-1187"></div></div>`;
+  if(isBend)return `<div class="form" style="margin-top:12px;max-width:340px"><div><label for="jl0no">Job number</label><input id="jl0no" data-jl="0" data-k="no" value="${esc(dj.lines[0].no)}" placeholder="e.g. E-00812 (or just 812)"></div></div>`;
   return `<div style="margin-top:16px"><div class="row"><b>Job numbers on this sheet</b><span class="small mut">one row per job cut from the same nest, with the m² it uses</span></div>
   <div style="max-width:220px;margin-top:6px"><label for="jn">How many (1–20)</label><input id="jn" type="number" min="1" max="20" data-dj="nlines" value="${esc(dj.nlines)}"></div>
   <div class="row" style="margin-top:10px;align-items:center"><span class="small mut">Enter the area as</span><button class="sm${lw?'':' on'}" data-act="jlMode" data-id="m2">m²</button><button class="sm${lw?' on':''}" data-act="jlMode" data-id="lw">Length × width</button></div>
@@ -1543,7 +1548,7 @@ document.addEventListener('click',e=>{
       if(dj.bend==='yes'){const it=(dj.bitems||[]).filter(r=>String(r.name||'').trim()||num(r.qty));if(!it.length){setMsg('Add the pieces that go to bending.');render();return}
         if(it.some(r=>!(num(r.qty)>0))){setMsg('Give the number of pieces for every bending item.');render();return}
         if(!dj.bph&&it.some(r=>!String(r.name||'').trim())){setMsg('Give every bending item a name, or add one photo of all the parts.');render();return}}}
-    const lines=dj.lines.map(l=>({no:String(l.no).trim(),...(isForm(dj.machine)?{}:{m2:num(l.m2),...(dj.lmode==='lw'&&num(l.L)>0&&num(l.W)>0?{L:num(l.L),W:num(l.W),n:Math.max(1,Math.round(num(l.n??1))||1)}:{})})}));
+    const lines=dj.lines.map(l=>({no:normNo(l.no),...(isForm(dj.machine)?{}:{m2:num(l.m2),...(dj.lmode==='lw'&&num(l.L)>0&&num(l.W)>0?{L:num(l.L),W:num(l.W),n:Math.max(1,Math.round(num(l.n??1))||1)}:{})})}));
     const qd=S.jobs.filter(j=>j.machine===dj.machine&&j.status!=='done');
     const nj={id:nextId('J-',S.jobs,100),machine:dj.machine,part:String(dj.part).trim(),program:String(dj.program).trim(),materialId:dj.materialId||'',plates:isForm(dj.machine)?[]:dj.plates.slice(),...(dj.machine==='bend'?{die:String(dj.die||'').trim(),punch:String(dj.punch||'').trim()}:{}),...(dj.machine==='roll'?{dia:num(dj.dia)||'',rshape:dj.rshape||RSHAPES[0]}:{}),...(!isForm(dj.machine)?(dj.bend==='yes'?{bend:(dj.bitems||[]).filter(r=>num(r.qty)>0).map(r=>({name:String(r.name||'').trim(),qty:Math.round(num(r.qty))})),...(dj.bph?{bendPh:dj.bph}:{})}:{noBend:true}):{}),photos:(dj.photos||[]).slice(),lines,qty:Math.max(1,num(dj.qty)),seq:qd.reduce((x,j)=>Math.max(x,num(j.seq)),0)+1,status:'queued',created:Date.now()};
     const ej=dj.editId&&S.jobs.find(x=>x.id===dj.editId);if(dj.editId&&(!ej||(ej.status!=='queued'&&ej.status!=='running'))){dj.editId='';setMsg('That job is finished or was removed, so it can no longer be edited.');render();return}
@@ -1735,6 +1740,7 @@ async function startData(){
     S={types:A('types'),materials:A('materials'),plates:A('plates'),jobs:A('jobs'),events:A('events'),maint:d.maint&&typeof d.maint==='object'&&!Array.isArray(d.maint)?d.maint:{},acc:A('acc'),accLog:A('accLog'),ordLog:A('ordLog'),toOrder:A('toOrder'),auth:d.auth&&typeof d.auth==='object'&&!Array.isArray(d.auth)?d.auth:{users:[],op:{}}};
     const mx=S.events.reduce((x,e)=>Math.max(x,num(e.t)),0);
     if(evSeen==null)evSeen=mx;else{const nw=S.events.filter(e=>num(e.t)>evSeen&&!myEv.has(e.id));evSeen=Math.max(evSeen,mx);const al=nw.filter(evOn),u=me();if(al.length&&u&&u.role!=='op'){const last=al[al.length-1];beep(last.type);toast(last)}}
+    if(fixNos()){const u=me();if(u&&u.role!=='op'){ready=true;save();return}}
     ready=true;render();
   },e=>{clearTimeout(t);ready=true;setMsg('Live updates stopped ('+(e&&e.code||'error')+'). Reopen the page to reconnect.');render()});
 }
