@@ -737,7 +737,8 @@ function srow(m,s){
 }
 
 /* ---------- Plates ---------- */
-const plateList=(all)=>{const f=draft.pf,l=S.plates.filter(p=>(!f.mat||p.materialId===f.mat)&&(!f.st||p.status===f.st)&&(!f.or||p.origin===f.or)).sort((a,b)=>num(b.createdAt)-num(a.createdAt)||area(b)-area(a));return all?l:l.slice(0,200)};
+const pQ=()=>{let q=String(draft.pq||'').trim().toUpperCase().replace(/\s+/g,'');if(/^\d+$/.test(q))q='P-'+q;else if(/^P\d/.test(q))q='P-'+q.slice(1);return q};
+const plateList=(all)=>{const f=draft.pf,q=pQ(),l=S.plates.filter(p=>q?(String(p.id).toUpperCase().includes(q)||String(p.fromJob||'').toUpperCase()===q):(!f.mat||p.materialId===f.mat)&&(!f.st||p.status===f.st)&&(!f.or||p.origin===f.or)).sort((a,b)=>q?((String(b.id).toUpperCase()===q)-(String(a.id).toUpperCase()===q)||String(a.id).length-String(b.id).length||String(a.id).localeCompare(String(b.id))):(num(b.createdAt)-num(a.createdAt)||area(b)-area(a)));return all?l:l.slice(0,200)};
 async function exportPlates(){try{
   const f=draft.pf,rs=rset(),today=dayKey(Date.now()),list=plateList(true);
   const stTxt=p=>(ST[p.status]||p.status)+(p.status==='available'&&rs.has(p.id)?' (reserved)':'');
@@ -756,13 +757,13 @@ async function exportPlates(){try{
 function vPlates(){
   const f=draft.pf,rs=rset(),list=plateList();
   let o=`${note()}<h2>Plates and offcuts</h2><p class="mut">Every plate and every leftover piece, drawn to scale. Offcuts kept by operators go straight back into stock and can be picked for new jobs.</p>
-  <div class="form" style="margin:14px 0 18px;max-width:900px"><div><label for="fm">Material</label><select id="fm" data-pf="mat">${matOpts(f.mat,'All materials')}</select></div>
+  <div class="form" style="margin:14px 0 18px;max-width:1200px"><div><label for="pq">Search plate number</label><input id="pq" data-hd="pq" value="${esc(draft.pq||'')}" placeholder="e.g. P-26 or 26" autocomplete="off"></div><div><label for="fm">Material</label><select id="fm" data-pf="mat">${matOpts(f.mat,'All materials')}</select></div>
   <div><label for="fs">Status</label><select id="fs" data-pf="st">${[['available','In stock'],['ordered','On order'],['used','Used'],['scrap','Scrap'],['','All']].map(([v,l])=>`<option value="${v}"${v===f.st?' selected':''}>${l}</option>`).join('')}</select></div>
   <div><label for="fo">Origin</label><select id="fo" data-pf="or">${[['','All'],['purchase','Bought plates'],['offcut','Offcuts from jobs']].map(([v,l])=>`<option value="${v}"${v===f.or?' selected':''}>${l}</option>`).join('')}</select></div></div>
-  <div class="row" style="align-items:center;margin-bottom:8px"><p class="small mut" style="margin:0">${list.length} plate(s) · ${f2(sumA(list))} m² · ${(list.reduce((x,p)=>x+kg(p),0)/1000).toFixed(2)} t</p><span class="sp"></span>${dls&&list.length?`<button data-act="dxfAll" title="All plates in this list in one DXF, side by side, with labels">Export to DXF</button><button class="go" data-act="xlsP">Export to Excel</button>`:''}</div>`;
+  ${pQ()?`<p class="small" style="margin:-8px 0 10px">Searching <b>${esc(pQ())}</b> in all plates (any material or status) <button class="sm" data-act="pqX">✕ Clear search</button></p>`:''}<div class="row" style="align-items:center;margin-bottom:8px"><p class="small mut" style="margin:0">${list.length} plate(s) · ${f2(sumA(list))} m² · ${(list.reduce((x,p)=>x+kg(p),0)/1000).toFixed(2)} t</p><span class="sp"></span>${dls&&list.length?`<button data-act="dxfAll" title="All plates in this list in one DXF, side by side, with labels">Export to DXF</button><button class="go" data-act="xlsP">Export to Excel</button>`:''}</div>`;
   if(!list.length)return o+`<div class="empty">No plates match.</div>`;
   const gk=p=>{const d=p.d||{},dd={};for(const k of Object.keys(d).sort()){const v=d[k];dd[k]=Array.isArray(v)?v:(typeof v==='number'||!isNaN(+v)?Math.round(num(v)):v)}return [p.materialId,p.shape||'rect',JSON.stringify(dd),p.status,p.status==='available'&&rs.has(p.id)?'r':'',p.origin||''].join('|')};
-  const groups=[];if(f.sep)list.forEach(p=>groups.push([p]));else{const M=new Map();for(const p of list){const k=gk(p);if(!M.has(k)){M.set(k,[]);groups.push(M.get(k))}M.get(k).push(p)}}
+  const groups=[];if(f.sep||pQ())list.forEach(p=>groups.push([p]));else{const M=new Map();for(const p of list){const k=gk(p);if(!M.has(k)){M.set(k,[]);groups.push(M.get(k))}M.get(k).push(p)}}
   const idTxt=g=>{const ids=g.map(p=>p.id);return ids.length<=6?ids.join(', '):ids.slice(0,6).join(', ')+` +${ids.length-6} more`};
   o+=`<label class="small" style="display:inline-flex;gap:8px;align-items:center;margin:0 0 10px;white-space:nowrap;cursor:pointer"><input type="checkbox" data-pfsep="1"${f.sep?' checked':''} style="width:20px;height:20px;min-height:0;margin:0;flex:none"> Show each plate separately (no grouping)</label>`;
   return o+`<div class="rgrid">${groups.map(g=>{const p=g[0],n=g.length,free=p.status==='available'&&!rs.has(p.id),key=g.map(x=>x.id).join(',');return `<div class="ticket"><div class="row"><span class="tno">${n>1?`<span style="background:var(--hi);color:#14181c;border-radius:6px;padding:0 8px;margin-right:6px">× ${n}</span>`:''}${esc(n>1?mName(mat(p.materialId)):p.id)}</span><span class="sp"></span><span class="chip${p.status==='scrap'?' bad':''}">${ST[p.status]||esc(p.status)}${rs.has(p.id)&&p.status==='available'?' · reserved':''}</span></div>${n>1?`<div class="small mut" style="margin:2px 0 4px">${esc(idTxt(g))}</div>`:''}${shapeSVG(p.shape,p.d||{})}
@@ -1428,6 +1429,7 @@ document.addEventListener('input',e=>{
   else if(d.sto&&draft.st){(draft.st.op||(draft.st.op={}))[d.sto]=t.value;return}
   else if(d.blo){ls.set('blo',t.value);applyBlo();return}
   else if(d.hd==='hq'){draft.hq=t.value;render();return}
+  else if(d.hd==='pq'){draft.pq=t.value;render();return}
   else if(d.na){draft.na[d.na]=t.value;return}
   else if(d.ch&&draft.chg){draft.chg[d.ch]=t.value;if(d.ch==='n')render();return}
   else if(d.jq){draft.jq=t.value;render()}
@@ -1479,7 +1481,7 @@ document.addEventListener('change',e=>{
     else if(d.urole&&isAdmin()&&SRV){srvAct('urole',d.urole,t.value)}
     else if(d.urole&&isAdmin()){const A=AUTH(),x=A.users.find(y=>y.id===d.urole);if(x&&(t.value==='admin'||t.value==='user')){if(x.role==='admin'&&t.value!=='admin'&&A.users.filter(y=>y.role==='admin').length<=1){setMsg('Keep at least one administrator.');render();return}x.role=t.value;uSave(`${x.name} is now ${ROLE[x.role]}.`)}}
   } else if(d.hlc||d.blo){render()}
-  else if(d.hd&&d.hd!=='hq'){draft[d.hd]=t.value;render()}
+  else if(d.hd&&d.hd!=='hq'&&d.hd!=='pq'){draft[d.hd]=t.value;render()}
   else if(d.amin){const a=(S.acc||[]).find(x=>x.id===d.amin);if(a&&num(t.value)!==num(a.min)){a.min=num(t.value);save()}}
   else if(d.mr){const m=mat(d.mr);if(m&&num(t.value)!==num(m.reorder)){m.reorder=num(t.value);save()}}
 });
@@ -1582,6 +1584,7 @@ document.addEventListener('click',e=>{
     if(l.m2Was==null)l.m2Was=was;l.m2=v;delete l.L;delete l.W;delete l.n;(j.m2Log||(j.m2Log=[])).push({t:Date.now(),no:l.no,from:was,to:v,by:(typeof srv!=='undefined'&&srv&&srv.me&&srv.me.name)||''});
     draft.hEd='';setMsg(`Job number ${l.no} on ${j.id}: ${f2(was)} → ${f2(v)} m².`);save()}
   else if(a==='doneOpen'){draft.doneOpen=draft.doneOpen===id?'':id;render()}
+  else if(a==='pqX'){draft.pq='';render();return}
   else if(a==='jobEdit'||a==='jobEditX'){const dj=draft.job;if(a==='jobEditX'){Object.assign(dj,{editId:'',part:'',program:'',plates:[],die:'',punch:'',dia:'',bend:'',bitems:[{name:'',qty:''}],bph:'',photos:[],nlines:1,lines:[{no:'',m2:''}],lmode:'m2'});setMsg('Edit cancelled.');render();return}
     const j=S.jobs.find(x=>x.id===id);if(!j||(j.status!=='queued'&&j.status!=='running')){setMsg('Finished jobs cannot be edited.');render();return}
     Object.assign(dj,{editId:j.id,sz:'',machine:j.machine,part:j.part||'',program:j.program||'',materialId:j.materialId||'',plates:(j.plates||[]).slice(),photos:(j.photos||[]).slice(),qty:j.qty||1,die:j.die||'',punch:j.punch||'',dia:j.dia||'',rshape:j.rshape||'',bend:(j.bend||[]).length?'yes':j.noBend?'no':'',bitems:(j.bend||[]).length?j.bend.map(r=>({...r})):[{name:'',qty:''}],bph:j.bendPh||'',nlines:Math.max(1,(j.lines||[]).length),lmode:(j.lines||[]).some(l=>l.L)?'lw':'m2',lines:(j.lines||[{no:'',m2:''}]).map(l=>({no:l.no||'',m2:l.m2??'',...(l.L?{L:l.L,W:l.W,n:l.n||1}:{})}))});
