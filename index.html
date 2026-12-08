@@ -887,10 +887,10 @@ function oimpApply(){const r=draft.oimp;if(!r)return;const now=Date.now(),rs=rse
   let tN=0;S.toOrder=r.to.map(l=>{const m=matFor(l.type,l.grade,l.thick,true);return {id:'T-'+(++tN),materialId:m.id,L:l.L,W:l.W,qty:l.n,at:now}});
   draft.oimp=null;setMsg(`Updated from ${r.name}: ${r.on.reduce((x,l)=>x+l.n,0)} plates on order, ${r.to.reduce((x,l)=>x+l.n,0)} plates to order.`);save()}
 function toOrderHtml(){const T=(S.toOrder||[]).map(toLine).filter(t=>t.m).sort((a,b)=>String(a.m.type).localeCompare(b.m.type)||String(a.m.grade||'').localeCompare(String(b.m.grade||''),undefined,{numeric:true})||byThick(a.m,b.m));
-  let o=`<h3 style="margin:26px 0 6px">To order <span class="small mut">— planned, not ordered yet</span></h3>`;
+  let o=`<div class="row" style="margin:26px 0 6px;align-items:center"><h3 style="margin:0">To order <span class="small mut">— planned, not ordered yet</span></h3><span class="sp"></span>${dls&&T.length?`<button class="go" data-act="xlsTo" title="Only the To order list, ready to send to the supplier">Export To order to Excel</button>`:''}</div>`;
   if(!T.length)return o+`<div class="empty">Nothing waiting to be ordered.</div>`;
   const kgT=t=>t.a*num(t.m.thick)*dens(t.m.type);
-  return o+`<table class="stack"><thead><tr><th>Material</th><th>Item code</th><th>Thickness</th><th>Size mm</th><th>Qty</th><th>m²</th><th>Weight kg</th><th></th></tr></thead><tbody>${T.map(t=>`<tr><td>${esc((t.m.type+' '+(t.m.grade||'')).trim())}</td><td>${esc(t.m.code||'—')}</td><td class="n">${esc(t.m.thick)} mm</td><td class="n">${esc(t.L)}×${esc(t.W)}</td><td class="n">${esc(t.qty)}</td><td class="n">${f2(t.a)}</td><td class="n">${Math.round(kgT(t)).toLocaleString()}</td><td><div class="row"><button class="sm go" data-act="toOrd" data-id="${esc(t.id)}">Ordered</button><button class="sm${armed==='t'+t.id?' arm':''}" data-act="toDel" data-id="${esc(t.id)}">${armed==='t'+t.id?'Sure?':'Remove'}</button></div></td></tr>`).join('')}
+  return o+`<table class="stack"><thead><tr><th>Material</th><th>Item code</th><th>Thickness</th><th>Size mm</th><th>Qty</th><th>m²</th><th>Weight kg</th><th></th></tr></thead><tbody>${T.map(t=>`<tr><td>${esc((t.m.type+' '+(t.m.grade||'')).trim())}${t.supplier?`<div class="small mut">${esc(t.supplier)}</div>`:''}</td><td>${esc(t.m.code||'—')}</td><td class="n">${esc(t.m.thick)} mm</td><td class="n">${esc(t.L)}×${esc(t.W)}</td><td class="n">${esc(t.qty)}</td><td class="n">${f2(t.a)}</td><td class="n">${Math.round(kgT(t)).toLocaleString()}</td><td><div class="row"><button class="sm go" data-act="toOrd" data-id="${esc(t.id)}">Ordered</button><button class="sm${armed==='t'+t.id?' arm':''}" data-act="toDel" data-id="${esc(t.id)}">${armed==='t'+t.id?'Sure?':'Remove'}</button></div></td></tr>`).join('')}
   <tr class="grp"><th colspan="4">Total to order</th><th class="n">${T.reduce((x,t)=>x+num(t.qty),0)}</th><th class="n">${f2(T.reduce((x,t)=>x+t.a,0))}</th><th class="n">${Math.round(T.reduce((x,t)=>x+kgT(t),0)).toLocaleString()}</th><th></th></tr></tbody></table>`}
 function vOrder(){
   const od=draft.ord,srt=msort(),keys=[...new Set(srt.map(mk))];
@@ -908,7 +908,7 @@ function vOrder(){
   <div><label for="oQ">Quantity (plates)</label><input id="oQ" type="number" min="1" data-od="n" value="${esc(od.n)}"></div>
   <div><label for="oS">Supplier</label><input id="oS" data-od="sup" value="${esc(od.sup)}"></div>
   <div><label for="oP">Order / PO no.</label><input id="oP" data-od="po" value="${esc(od.po)}"></div>
-  <div><button class="go" data-act="addOrder" style="width:100%">Add to order</button></div></div>
+  <div><button class="go" data-act="addOrder" style="width:100%" title="Ordered already: goes into stock as on order">Add to order</button></div><div><button data-act="addTo" style="width:100%" title="Not ordered yet: goes to the To order list, which you can export to Excel">+ Add to To order list</button></div></div>
   <p class="small mut" id="oPrev">${ordPrev()}</p></div>
   <details class="panel" style="margin-bottom:22px"${draft.oimp?' open':''}><summary>Update from an Excel order sheet</summary><p class="small mut" style="margin-top:8px">Columns: Grade · Thickness (mm) · Width (mm) · Length (mm) · PCS · ETA. Lines under a row that says <b>To order</b> go to the To order list. Grade is written like "HARDOX 500TUF" or "STRENX 700 E".</p>
   <label class="sm" style="display:inline-block;margin-top:6px"><input type="file" accept=".xlsx" data-oimpf="1" style="max-width:320px"></label>${oimpPreview()}</details>`;
@@ -1149,6 +1149,13 @@ async function exportXls(){try{
   await xbook(`Plate order ${of?of+' ':''}${today}.xlsx`,[{name:'On order',title:'Plates on order'+(of?' — '+of:''),cols:[{h:'ETA',w:12},{h:'Item code',w:16},{h:'Material',w:12},{h:'Grade',w:10},{h:'Thickness (mm)',w:11,f:'int'},{h:'Length (mm)',w:11,f:'int'},{h:'Width (mm)',w:11,f:'int'},{h:'Qty (plates)',w:10,f:'int'},{h:'Area (m²)',w:11,f:'m2'},{h:'Weight (kg)',w:12,f:'kg'},{h:'Supplier',w:18},{h:'Order / PO no.',w:16},{h:'Date added',w:12}],rows},
     {name:'To order',title:'Plates to order'+(of?' — '+of:''),cols:[{h:'Item code',w:16},{h:'Material',w:12},{h:'Grade',w:10},{h:'Thickness (mm)',w:11,f:'int'},{h:'Length (mm)',w:11,f:'int'},{h:'Width (mm)',w:11,f:'int'},{h:'Qty (plates)',w:10,f:'int'},{h:'Area (m²)',w:11,f:'m2'},{h:'Weight (kg)',w:12,f:'kg'}],rows:tr}]);
   setMsg('Excel order saved.');render()}catch(e){xErr(e)}}
+
+async function exportTo(){try{
+  const of=draft.of,today=dayKey(Date.now()),T=(S.toOrder||[]).map(toLine).filter(t=>t.m&&(!of||t.m.type===of)).sort((a,b)=>String(a.m.type).localeCompare(b.m.type)||String(a.m.grade||'').localeCompare(String(b.m.grade||''),undefined,{numeric:true})||byThick(a.m,b.m));
+  const kgT=t=>t.a*num(t.m.thick)*dens(t.m.type),rows=T.map(t=>({v:[t.m.code||'',t.m.type,t.m.grade||'',num(t.m.thick),num(t.L),num(t.W),num(t.qty),+t.a.toFixed(3),Math.round(kgT(t)),t.supplier||t.m.supplier||'',t.at?isoDay(t.at):'']}));
+  rows.push({k:'total',v:['TOTAL TO ORDER','','','','','',T.reduce((x,t)=>x+num(t.qty),0),+T.reduce((x,t)=>x+t.a,0).toFixed(3),Math.round(T.reduce((x,t)=>x+kgT(t),0)),'','']});
+  await xbook(`Plates to order ${of?of+' ':''}${today}.xlsx`,[{name:'To order',title:'Plates to order'+(of?' — '+of:''),cols:[{h:'Item code',w:16},{h:'Material',w:12},{h:'Grade',w:10},{h:'Thickness (mm)',w:11,f:'int'},{h:'Length (mm)',w:11,f:'int'},{h:'Width (mm)',w:11,f:'int'},{h:'Qty (plates)',w:10,f:'int'},{h:'Area (m²)',w:11,f:'m2'},{h:'Weight (kg)',w:12,f:'kg'},{h:'Supplier',w:18},{h:'Date added',w:12}],rows}]);
+  setMsg('Excel To order list saved.');render()}catch(e){xErr(e)}}
 
 async function exportJobs(){try{
   const list=jobFilter(),today=dayKey(Date.now()),rows=[];
@@ -1689,6 +1696,7 @@ document.addEventListener('click',e=>{
   else if(a==='jxls'){exportJobs()}
   else if(a==='of'){draft.of=id||'';render()}
   else if(a==='xls'){exportXls()}
+  else if(a==='xlsTo'){exportTo()}
   else if(a==='opRun'){draft.opRun=id;render()}
   else if(a==='xlsP'){exportPlates()}
   else if(a==='dxfP'){const p=plate(id);if(p){const m=mat(p.materialId);exportDxf([p],dxfName(`${p.id}_${m?mName(m):''}_${pDesc(p)}`)+'.dxf',false)}}
@@ -1700,13 +1708,16 @@ document.addEventListener('click',e=>{
   else if(a==='oimpX'){draft.oimp=null;render()}
   else if(a==='toDel'){if(armed!=='t'+id){armed='t'+id;render();return}S.toOrder=(S.toOrder||[]).filter(t=>t.id!==id);armed='';save()}
   else if(a==='toOrd'){const t=(S.toOrder||[]).find(x=>x.id===id),m=t&&mat(t.materialId);if(!m)return;const now=Date.now(),line=nextId('O-',S.plates.filter(p=>p.line).map(p=>({id:p.line})),0);let pN=S.plates.reduce((x,p)=>Math.max(x,parseInt(String(p.id).replace(/\D/g,''))||0),0);
-    for(let i=0;i<num(t.qty);i++)S.plates.push({id:'P-'+(++pN),materialId:m.id,shape:'rect',d:{L:num(t.L),W:num(t.W)},status:'ordered',origin:'purchase',line,orderedAt:now,createdAt:now,eta:'',supplier:m.supplier||'',po:''});
+    for(let i=0;i<num(t.qty);i++)S.plates.push({id:'P-'+(++pN),materialId:m.id,shape:'rect',d:{L:num(t.L),W:num(t.W)},status:'ordered',origin:'purchase',line,orderedAt:now,createdAt:now,eta:'',supplier:t.supplier||m.supplier||'',po:''});
     ordLogAdd('ordered',m,{L:t.L,W:t.W},num(t.qty));S.toOrder=S.toOrder.filter(x=>x.id!==id);setMsg(`${t.qty} plate(s) of ${mName(m)} ${t.L}×${t.W} moved to On order.`);save()}
-  else if(a==='addOrder'){const od=draft.ord,L=num(od.L),W=num(od.W),n=Math.min(200,Math.max(1,Math.round(num(od.n))));
+  else if(a==='addOrder'||a==='addTo'){const od=draft.ord,L=num(od.L),W=num(od.W),n=Math.min(200,Math.max(1,Math.round(num(od.n))));
     if(!(L>0&&W>0)){setMsg('Enter the plate length and width.');render();return}
     let m=od.mid==='new'?null:mat(od.mid);
     if(!m){const th=num(od.nt);if(!(th>0)){setMsg('Enter the new thickness.');render();return}const [ty,gr]=(od.mk||'|').split('|');
       m=S.materials.find(x=>mk(x)===od.mk&&num(x.thick)===th);if(!m){m={id:nextId('M-',S.materials,0),type:ty,grade:gr||'',thick:th,code:'',reorder:0,supplier:''};S.materials.push(m)}}
+    if(a==='addTo'){const tid='T-'+((S.toOrder||[]).reduce((x,t)=>Math.max(x,num(String(t.id).replace(/\D/g,''))),0)+1);
+      (S.toOrder||(S.toOrder=[])).push({id:tid,materialId:m.id,L,W,qty:n,at:Date.now(),...(String(od.sup||'').trim()?{supplier:String(od.sup).trim()}:{})});
+      draft.ord={...od,mid:m.id,nt:'',L:'',W:'',n:1};setMsg(`${n} plate(s) of ${mName(m)} ${L}×${W} added to the To order list (not ordered yet). Export it to Excel to send it, then press Ordered when it is ordered.`);save();return}
     const line=nextId('O-',S.plates.filter(p=>p.line).map(p=>({id:p.line})),0),now=Date.now();
     for(let i=0;i<n;i++)S.plates.push({id:nextId('P-',S.plates,0),materialId:m.id,shape:'rect',d:{L,W},status:'ordered',origin:'purchase',line,orderedAt:now,createdAt:now,supplier:String(od.sup||'').trim(),po:String(od.po||'').trim()});
     ordLogAdd('ordered',m,{L,W},n,{supplier:String(od.sup||'').trim(),po:String(od.po||'').trim()});draft.ord={...od,mid:m.id,nt:'',L:'',W:'',n:1};setMsg(`${n} plate(s) of ${mName(m)} ${L}×${W} added to the order — now showing as on order in Stock.`);save()}
