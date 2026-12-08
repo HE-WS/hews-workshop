@@ -312,7 +312,9 @@ function autoFill(){const done=[],rs=rset();
     j.plates=pick.map(p=>p.id);j.autoPl=Date.now();pick.forEach(p=>rs.add(p.id));done.push(j.id+' ('+j.plates.join(', ')+')')}
   return done}
 function stats(m,rs=rset()){const av=platesOf(m.id,'available'),on=sumA(av),res=sumA(av.filter(p=>rs.has(p.id)));return {n:av.length,on,res,free:on-res,ord:sumA(platesOf(m.id,'ordered'))}}
-const low=(m,s)=>num(m.reorder)>0&&s.free<=num(m.reorder);
+const lvl=m=>Math.max(num(m.reorder),num(m.min));
+const low=(m,s)=>lvl(m)>0&&s.free<=lvl(m);
+const belowMin=(m,s)=>num(m.min)>0&&s.free<num(m.min);
 const nextId=(p,arr,base)=>p+(arr.reduce((x,o)=>Math.max(x,parseInt(String(o.id).replace(/\D/g,''))||0),base)+1);
 const tm=t=>t?new Date(t).toLocaleString([],{dateStyle:'short',timeStyle:'short'}):'';
 const matOpts=(sel,blank)=>(blank?`<option value="">${blank}</option>`:'')+[...new Set(S.materials.map(m=>m.type))].map(t=>`<optgroup label="${esc(t)}">`+S.materials.filter(m=>m.type===t).sort(byThick).map(m=>`<option value="${esc(m.id)}"${m.id===sel?' selected':''}>${esc(mName(m))}</option>`).join('')+'</optgroup>').join('');
@@ -702,20 +704,21 @@ function vStock(){
   const rs=rset(),st=new Map(S.materials.map(m=>[m.id,stats(m,rs)]));
   const lows=S.materials.filter(m=>low(m,st.get(m.id))).sort(byThick),outs=S.materials.filter(m=>{const s=st.get(m.id);return s.free<=0.0001&&s.ord<=0&&!low(m,s)}).sort(byThick);
   let o=`${note()}<h2>Stock</h2><p class="mut">Stock is counted plate by plate in m², like your physical count. Free = in stock minus plates reserved for queued and running jobs.</p>`;
-  if(lows.length)o+=`<div class="panel" style="border:2px solid var(--bad);margin-bottom:14px"><h3 style="color:var(--bad)">Reorder now (${lows.length})</h3>${lows.map(m=>{const s=st.get(m.id),need=num(m.reorder)-s.free-s.ord;return `<div style="margin-top:6px"><b>${esc(mName(m))}</b> — ${f2(s.free)} m² free, ${f2(s.ord)} m² on order, reorder level ${f2(m.reorder)} m². ${need>0?`Order at least <b>${f2(need)} m²</b>`:'Covered by the open order'}${m.supplier?` · ${esc(m.supplier)}`:''}</div>`}).join('')}</div>`;
-  if(outs.length)o+=`<div class="panel" style="margin-bottom:14px"><b>Out of stock, nothing on order:</b> ${outs.map(m=>esc(mName(m))).join(' · ')}<div class="small mut">Set a reorder level on the ones you keep in stock and they'll move to "Reorder now".</div></div>`;
+  if(lows.length)o+=`<div class="panel" style="border:2px solid var(--bad);margin-bottom:14px"><h3 style="color:var(--bad)">Reorder now (${lows.length})</h3>${lows.map(m=>{const s=st.get(m.id),need=lvl(m)-s.free-s.ord;return `<div style="margin-top:6px"><b>${esc(mName(m))}</b>${belowMin(m,s)?' <span class="chip bad">below minimum</span>':''} — ${f2(s.free)} m² free, ${f2(s.ord)} m² on order${num(m.min)?`, minimum ${f2(m.min)} m²`:''}${num(m.reorder)?`, reorder level ${f2(m.reorder)} m²`:''}. ${need>0?`Order at least <b>${f2(need)} m²</b>`:'Covered by the open order'}${m.supplier?` · ${esc(m.supplier)}`:''}</div>`}).join('')}</div>`;
+  if(outs.length)o+=`<div class="panel" style="margin-bottom:14px"><b>Out of stock, nothing on order:</b> ${outs.map(m=>esc(mName(m))).join(' · ')}<div class="small mut">Set a minimum stock or reorder level on the ones you keep in stock and they'll move to "Reorder now".</div></div>`;
   if(!S.materials.length)o+=`<div class="empty">No materials yet. Add your first one below.</div>`;
   else{const tn=[...new Set([...types().map(t=>t.name),...S.materials.map(m=>m.type)])].filter(t=>S.materials.some(m=>m.type===t)),sf=tn.includes(draft.sf)?draft.sf:'';
     o+=`<div class="row" style="margin-bottom:12px"><button class="sm${sf?'':' on'}" data-act="sf" data-id="">All materials</button>${tn.map(t=>`<button class="sm${sf===t?' on':''}" data-act="sf" data-id="${esc(t)}">${esc(t)}</button>`).join('')}</div>`;
-    o+=`<table class="stack"><thead><tr><th>Thickness</th><th>Grade</th><th>Item code</th><th>Plates</th><th>In stock m²</th><th>Reserved m²</th><th>Free m²</th><th>On order m²</th><th>Reorder at m²</th><th></th></tr></thead>`+tn.filter(t=>!sf||t===sf).map(t=>{
+    o+=`<table class="stack"><thead><tr><th>Thickness</th><th>Grade</th><th>Item code</th><th>Plates</th><th>In stock m²</th><th>Reserved m²</th><th>Free m²</th><th>On order m²</th><th title="Minimum stock: never let free stock go below this">Minimum m²</th><th>Reorder at m²</th><th></th></tr></thead>`+tn.filter(t=>!sf||t===sf).map(t=>{
       const ms=S.materials.filter(m=>m.type===t).sort(byThick),fr=ms.reduce((x,m)=>x+st.get(m.id).free,0),tons=ms.reduce((x,m)=>x+platesOf(m.id,'available').reduce((y,p)=>y+kg(p),0),0)/1000,lowN=ms.filter(m=>low(m,st.get(m.id))).length;
-      return `<tbody><tr class="grp"><th colspan="10">${esc(t)} <span class="small mut">· ${ms.length} thickness${ms.length>1?'es':''} · ${f2(fr)} m² free · ${tons.toFixed(1)} t in stock${lowN?` · <span class="warn">${lowN} to reorder</span>`:''}</span></th></tr>${ms.map(m=>srow(m,st.get(m.id))).join('')}</tbody>`}).join('')+'</table>'}
+      return `<tbody><tr class="grp"><th colspan="11">${esc(t)} <span class="small mut">· ${ms.length} thickness${ms.length>1?'es':''} · ${f2(fr)} m² free · ${tons.toFixed(1)} t in stock${lowN?` · <span class="warn">${lowN} to reorder</span>`:''}</span></th></tr>${ms.map(m=>srow(m,st.get(m.id))).join('')}</tbody>`}).join('')+'</table>'}
   const dm=draft.mat;
   o+=`<details class="panel" style="margin-top:18px"${S.materials.length?'':' open'}><summary>Add a material (new grade or thickness)</summary><div class="form" style="margin-top:10px">
   <div><label for="mt">Type</label><select id="mt" data-dm="type">${types().map(t=>`<option value="${esc(t.name)}"${t.name===dm.type?' selected':''}>${esc(t.name)}</option>`).join('')}</select></div>
   <div><label for="mgr">Grade</label><input id="mgr" data-dm="grade" value="${esc(dm.grade)}" placeholder="e.g. 500 Tuf, 700E, 6/6"></div>
   <div><label for="mth">Thickness mm</label><input id="mth" type="number" min="0" step="0.1" data-dm="thick" value="${esc(dm.thick)}"></div>
   <div><label for="mco">Item code</label><input id="mco" data-dm="code" value="${esc(dm.code)}" placeholder="e.g. H500TUF-16"></div>
+  <div><label for="mmn">Minimum stock m²</label><input id="mmn" type="number" min="0" step="0.1" data-dm="min" value="${esc(dm.min||'')}"></div>
   <div><label for="mro">Reorder level m²</label><input id="mro" type="number" min="0" step="0.1" data-dm="reorder" value="${esc(dm.reorder)}"></div>
   <div><label for="msup">Supplier</label><input id="msup" data-dm="supplier" value="${esc(dm.supplier)}"></div><div><button class="go" data-act="addMat" style="width:100%">Add material</button></div></div><p class="small mut">Then open its Plates row to book in the plates you hold.</p></details>
   <details class="panel" style="margin-top:12px"${draft.cimp?' open':''}><summary>Update stock from a physical count (Excel)</summary><p class="small mut" style="margin-top:8px">One block of columns per material — the material in the top row (e.g. "20 MM 500Tuf", "30 MM 450", "CCO 6/6", "Strenx 700-12 MM") with L(mm) · W(mm) · A(m²) under it, one plate per row. Sheets with "order" in the name are ignored.</p>
@@ -728,10 +731,10 @@ function vStock(){
 }
 function srow(m,s){
   const lw=low(m,s),op=draft.open===m.id;
-  let o=`<tr><td><b>${esc(m.thick)} mm</b></td><td>${esc(m.grade||'—')}</td><td>${esc(m.code||'—')}</td><td class="n">${esc(s.n)}</td><td class="n">${f2(s.on)}</td><td class="n">${f2(s.res)}</td><td class="n">${lw?`<span class="chip bad">${f2(s.free)}</span>`:f2(s.free)}</td><td class="n">${s.ord?f2(s.ord):'—'}</td><td><input type="number" min="0" step="0.1" aria-label="Reorder level m²" data-mr="${esc(m.id)}" value="${esc(m.reorder||0)}"></td><td><button class="sm${op?' on':''}" data-act="open" data-id="${esc(m.id)}">${op?'Close':'Plates'}</button></td></tr>`;
+  let o=`<tr><td><b>${esc(m.thick)} mm</b></td><td>${esc(m.grade||'—')}</td><td>${esc(m.code||'—')}</td><td class="n">${esc(s.n)}</td><td class="n">${f2(s.on)}</td><td class="n">${f2(s.res)}</td><td class="n">${lw?`<span class="chip bad">${f2(s.free)}</span>`:f2(s.free)}</td><td class="n">${s.ord?f2(s.ord):'—'}</td><td><input type="number" min="0" step="0.1" aria-label="Minimum stock m²" data-mmin="${esc(m.id)}" value="${esc(m.min||0)}"${belowMin(m,s)?' style="border:2px solid var(--bad)" title="Free stock is below the minimum"':''}></td><td><input type="number" min="0" step="0.1" aria-label="Reorder level m²" data-mr="${esc(m.id)}" value="${esc(m.reorder||0)}"></td><td><button class="sm${op?' on':''}" data-act="open" data-id="${esc(m.id)}">${op?'Close':'Plates'}</button></td></tr>`;
   if(!op)return o;
   const rs=rset(),ps=S.plates.filter(p=>p.materialId===m.id&&(p.status==='available'||p.status==='ordered')).sort((a,b)=>(a.status>b.status?1:-1)||area(b)-area(a)),rc=draft.rc;
-  o+=`<tr class="xp"><td colspan="10"><div class="plist" style="margin:6px 0 12px">${ps.map(p=>`<div class="chk" style="justify-content:space-between"><span>${esc(p.id)} · ${esc(pDesc(p))} · ${f2(area(p))} m²${p.status==='ordered'?' · <b>on order</b>':rs.has(p.id)?' · reserved':''}</span>${p.status==='ordered'?`<button class="sm" data-act="arrived" data-id="${esc(p.id)}">Arrived</button>`:rs.has(p.id)?'':`<button class="sm${armed===p.id?' arm':''}" data-act="delPlate" data-id="${esc(p.id)}">${armed===p.id?'Sure?':'Remove'}</button>`}</div>`).join('')||'<span class="mut">No plates in stock or on order.</span>'}</div>
+  o+=`<tr class="xp"><td colspan="11"><div class="plist" style="margin:6px 0 12px">${ps.map(p=>`<div class="chk" style="justify-content:space-between"><span>${esc(p.id)} · ${esc(pDesc(p))} · ${f2(area(p))} m²${p.status==='ordered'?' · <b>on order</b>':rs.has(p.id)?' · reserved':''}</span>${p.status==='ordered'?`<button class="sm" data-act="arrived" data-id="${esc(p.id)}">Arrived</button>`:rs.has(p.id)?'':`<button class="sm${armed===p.id?' arm':''}" data-act="delPlate" data-id="${esc(p.id)}">${armed===p.id?'Sure?':'Remove'}</button>`}</div>`).join('')||'<span class="mut">No plates in stock or on order.</span>'}</div>
   <div class="form" style="max-width:760px"><div><label for="rcL">Length mm</label><input id="rcL" type="number" min="0" data-rc="L" value="${esc(rc.L)}"></div><div><label for="rcW">Width mm</label><input id="rcW" type="number" min="0" data-rc="W" value="${esc(rc.W)}"></div><div><label for="rcN">How many</label><input id="rcN" type="number" min="1" data-rc="n" value="${esc(rc.n)}"></div><div><label for="rcS">Status</label><select id="rcS" data-rc="st"><option value="available"${rc.st==='available'?' selected':''}>In stock now</option><option value="ordered"${rc.st==='ordered'?' selected':''}>On order</option></select></div><div><button class="go" data-act="recv" data-id="${esc(m.id)}" style="width:100%">Add plates</button></div></div></td></tr>`;
   return o;
 }
@@ -1483,6 +1486,7 @@ document.addEventListener('change',e=>{
   } else if(d.hlc||d.blo){render()}
   else if(d.hd&&d.hd!=='hq'&&d.hd!=='pq'){draft[d.hd]=t.value;render()}
   else if(d.amin){const a=(S.acc||[]).find(x=>x.id===d.amin);if(a&&num(t.value)!==num(a.min)){a.min=num(t.value);save()}}
+  else if(d.mmin){const m=mat(d.mmin);if(m&&num(t.value)!==num(m.min)){m.min=num(t.value);setMsg(`Minimum stock for ${mName(m)} set to ${f2(m.min)} m².`);save()}}
   else if(d.mr){const m=mat(d.mr);if(m&&num(t.value)!==num(m.reorder)){m.reorder=num(t.value);save()}}
 });
 document.addEventListener('pointerdown',e=>{const sv=e.target.closest&&e.target.closest('svg[data-phb]');if(!sv||e.button>0)return;
@@ -1720,7 +1724,7 @@ document.addEventListener('click',e=>{
   else if(a==='arrived'){const p=plate(id);if(p){p.status='available';p.arrivedAt=Date.now();ordLogAdd('received',mat(p.materialId),p.d,1,{supplier:p.supplier||'',po:p.po||'',pl:[{id:p.id,c:p.createdAt||0}]});setMsg(`${p.id} booked into stock.`);save()}}
   else if(a==='delPlate'){if(armed!==id){armed=id;render();return}S.plates=S.plates.filter(p=>p.id!==id);armed='';save()}
   else if(a==='addMat'){const dm=draft.mat;if(!(num(dm.thick)>0)){setMsg('Fill in the thickness.');render();return}
-    S.materials.push({id:nextId('M-',S.materials,0),type:dm.type,grade:String(dm.grade||'').trim(),thick:num(dm.thick),code:String(dm.code||'').trim(),reorder:num(dm.reorder),supplier:String(dm.supplier||'').trim()});
+    S.materials.push({id:nextId('M-',S.materials,0),type:dm.type,grade:String(dm.grade||'').trim(),thick:num(dm.thick),code:String(dm.code||'').trim(),reorder:num(dm.reorder),min:num(dm.min),supplier:String(dm.supplier||'').trim()});
     const nm=S.materials[S.materials.length-1];draft.open=nm.id;draft.sf=nm.type;setMsg(mName(nm)+' added. Book in its plates below.');save()}
   else if(a==='addType'){const n=String(draft.nt.name||'').trim();if(!n){setMsg('Type a name for the new material.');render();return}if(types().some(t=>t.name.toLowerCase()===n.toLowerCase())){setMsg(n+' is already in the list.');render();return}S.types=[...types(),{name:n,dens:num(draft.nt.dens)||7.85}];draft.mat.type=n;draft.nt={name:'',dens:7.85};setMsg('Material type '+n+' added.');save()}
   else if(a==='scrap'){if(armed!==id){armed=id;render();return}const p=plate(id);if(p)p.status='scrap';armed='';save()}
