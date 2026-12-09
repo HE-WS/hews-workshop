@@ -357,7 +357,22 @@ async function uploadFiles(files,done){if(!assets)return;busy+=files.length;setM
   for(const f of files){try{const r=await assets.upload(await shrink(f),{type:'image/jpeg'});done(r.id)}catch(e){setMsg('Photo upload failed: '+(e&&(e.code||e.message)||'error'))}busy--}
   if(!busy)setMsg('Photo(s) added.');render()}
 
-function save(){fixNos();const af=autoFill();if(af.length)setMsg((msg?msg+' ':'')+'Material ready, plates assigned automatically: '+af.join('; ')+'.');render();if(!ref)return;const body=JSON.parse(JSON.stringify(S));q=q.then(()=>ref.set(body)).catch(e=>{msg='Could not save: '+(e&&(e.message||e.code)||'error');render()})}
+/* ---------- Activity log (who did what) ---------- */
+let curAct=null;
+const ACTL={addJob:'Created job',jobReopen:'Put finished job back in queue',reopen:'Undid job end (back to running)',jobRepeat:'Copied job (repeat)',del:'Removed job',up:'Moved job up',down:'Moved job down',start:'Started job',end:'Ended job',maint:'Maintenance',probSend:'Reported a problem',resolve:'Resolved a problem',
+  scrap:'Sent plate to scrap',unscrap:'Undid scrap (back to stock)',unscrapN:'Undid scrap (back to stock)',delPlate:'Deleted plate',pEdSave:'Changed plate size',arrived:'Plate arrived',arrN:'Plates arrived',arrAll:'Order arrived',arrOne:'Plate arrived',recv:'Received plates',arecv:'Received accessories',
+  addOrder:'Added plates to order',addTo:'Added plates to To order list',toOrd:'Ordered (from To order list)',toDel:'Removed from To order list',cancelLine:'Cancelled order',ordUndo:'Undid arrived (back to order)',addMat:'Added material',addType:'Added material type',useMin:'Set reorder level',
+  hm2Save:'Changed m² in History',impGo:'Imported Excel',oimpGo:'Imported orders from Excel',cimpGo:'Imported from Excel',uAdd:'Added user',uDel:'Removed user',uPwSave:'Changed a password',urole:'Changed a user role',aadd:'Added accessory',ause:'Used accessory',adel:'Deleted accessory',chgSave:'Changed setup',
+  evClear:'Cleared alarm list',evDel:'Deleted an alarm',accClr:'Cleared accessory messages',biAdd:'Added bending item',biDel:'Removed bending item',mmin:'Set minimum stock',mr:'Set reorder level'};
+const roleName=u=>!u?'':u.role==='admin'?'Admin':u.role==='op'?'Operator'+(u.kind?' ('+(u.kind==='cut'?'cutting':u.kind==='bend'?'bending':u.kind)+')':''):'Planner';
+function refTxt(ref){return String(ref||'').split(',').map(x=>x.trim()).filter(Boolean).slice(0,6).map(x=>{const j=(S.jobs||[]).find(y=>y.id===x);if(j)return `${j.id} · ${MN(j.machine)}${j.part?' · '+j.part:''}${(j.lines||[]).length?' · '+j.lines.map(l=>l.no).filter(Boolean).join(', '):''}`;
+  const p=plate(x);if(p)return `${p.id} · ${mName(mat(p.materialId))} · ${pDesc(p)}`;const m=mat(x);if(m)return mName(m);return x}).join(' | ')}
+function logAct(){const c=curAct;curAct=null;if(!c||!ACTL[c.a])return;const u=me();let what=ACTL[c.a],ref=c.id||'';
+  if(c.a==='addJob'){what=c.edit?'Edited job':'Created job';ref=c.edit||((S.jobs||[]).reduce((x,j)=>num(j.created)>num(x.created||0)?j:x,{}).id)||''}
+  if(c.a==='start'||c.a==='end'){if(!ref){const j=(S.jobs||[]).filter(j=>j.status===(c.a==='start'?'running':'done')).sort((a,b)=>num(c.a==='start'?b.startedAt:b.endedAt)-num(c.a==='start'?a.startedAt:a.endedAt))[0];ref=j?j.id:''}}
+  let det=refTxt(ref);if((!det||det===String(ref))&&c.det0)det=c.det0;if(c.a==='del'||c.a==='delPlate'||c.a==='toDel'||c.a==='cancelLine')det=c.det0||det;if(c.v!=null)det+=(det?' → ':'')+c.v+' m²';if(c.a==='end'){const j=(S.jobs||[]).find(x=>x.id===ref);const r=j&&j.result;if(r)det+=` · plates used ${(r.used||[]).join(', ')||'none'} · leftovers ${(r.leftovers||[]).join(', ')||'none'}`}
+  S.act=[...(S.act||[]),{t:Date.now(),by:(u&&u.name)||'',role:roleName(u),a:c.a,what,ref:String(ref),det}].slice(-2000)}
+function save(){logAct();fixNos();const af=autoFill();if(af.length)setMsg((msg?msg+' ':'')+'Material ready, plates assigned automatically: '+af.join('; ')+'.');render();if(!ref)return;const body=JSON.parse(JSON.stringify(S));q=q.then(()=>ref.set(body)).catch(e=>{msg='Could not save: '+(e&&(e.message||e.code)||'error');render()})}
 
 function shapeSVG(shape,d){
   shape=SHAPES[shape]?shape:'rect';d=d||{};const g=geom(shape,d),o0=g.o||[];
@@ -1097,7 +1112,24 @@ async function exportUsage(){try{const U=usageCalc(),today=dayKey(Date.now()),ra
     {name:'By '+U.g,title:`m² used per ${U.g}`,note:range,filter:false,cols:[{h:'Plate type',w:24},...U.series.map(b=>({h:uLabel(b,U.g),w:12,f:'m2'})),{h:'Total',w:11,f:'m2'}],rows:grid},
     {name:'Details',title:'Every plate used and offcut returned',note:range,cols:[{h:'Date',w:12},{h:'Plate type',w:24},{h:'Sheet',w:10},{h:'Type',w:18},{h:'Plates',w:8,f:'int'},{h:'m²',w:10,f:'m2'}],rows:det}],range);
   setMsg('Excel file saved.');render()}catch(e){xErr(e)}}
-const HS=[['daily','Daily'],['orders','Orders'],['use','Stock use per job number'],['susage','Stock usage history']];
+const HS=[['act','Activity log (who did what)'],['daily','Daily'],['orders','Orders'],['use','Stock use per job number'],['susage','Stock usage history']];
+const ACAT={jobs:['addJob','jobReopen','reopen','jobRepeat','del','up','down','start','end','maint','probSend','resolve','hm2Save','biAdd','biDel','chgSave'],plates:['scrap','unscrap','unscrapN','delPlate','pEdSave'],orders:['arrived','arrN','arrAll','arrOne','recv','addOrder','addTo','toOrd','toDel','cancelLine','ordUndo','oimpGo'],stock:['addMat','addType','useMin','mmin','mr','impGo','cimpGo','aadd','ause','adel','arecv','accClr'],users:['uAdd','uDel','uPwSave','urole','evClear','evDel']};
+const ACATN={jobs:'Jobs',plates:'Plates & scrap',orders:'Orders',stock:'Stock & materials',users:'Users & alarms'};
+function actRows(){const inR=hRange(),w=draft.aw||'',c=draft.ac||'',q=String(draft.aq||'').trim().toLowerCase();
+  return (S.act||[]).filter(e=>inR(e.t)&&(!w||String(e.role||'').startsWith(w))&&(!c||(ACAT[c]||[]).includes(e.a))&&(!q||[e.by,e.role,e.what,e.ref,e.det].join(' ').toLowerCase().includes(q))).slice().reverse()}
+const dtTxt=t=>new Date(t).toLocaleString([],{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
+function vAct(o){const L=actRows(),lim=num(draft.alim)||200,by=[...new Set((S.act||[]).map(e=>e.by).filter(Boolean))];
+  o+=`<div class="form" style="margin-bottom:12px;max-width:1100px"><div><label for="aw">Who</label><select id="aw" data-hd2="aw"><option value="">Everyone</option>${['Planner','Operator','Admin'].map(r=>`<option${draft.aw===r?' selected':''}>${r}</option>`).join('')}</select></div>
+  <div><label for="ac">Type</label><select id="ac" data-hd2="ac"><option value="">Everything</option>${Object.keys(ACAT).map(k=>`<option value="${k}"${draft.ac===k?' selected':''}>${ACATN[k]}</option>`).join('')}</select></div>
+  <div><label for="aq">Search (name, job, plate, job number…)</label><input id="aq" data-hd="aq" value="${esc(draft.aq||'')}" placeholder="e.g. Ahmad, J-122, P-26, E-00483" autocomplete="off"></div></div>`;
+  if(!(S.act||[]).length)return o+`<div class="empty">Nothing recorded yet. From now on every step by planners and operators is listed here: jobs created, edited, started, ended, cancelled, orders, arrivals, scrap, undo and stock changes.</div>`;
+  if(!L.length)return o+`<div class="empty">No steps match these filters.</div>`;
+  o+=`<p class="small mut" style="margin:0 0 8px">${L.length} step${L.length===1?'':'s'}${by.length?` · people: ${esc(by.join(', '))}`:''}</p><table class="stack"><thead><tr><th style="width:150px">Date &amp; time</th><th>Who</th><th>Action</th><th>Details</th></tr></thead><tbody>${L.slice(0,lim).map(e=>`<tr><td>${esc(dtTxt(e.t))}</td><td><b>${esc(e.by||'—')}</b><div class="small"><span class="chip${String(e.role).startsWith('Operator')?'':' ok'}">${esc(e.role||'—')}</span></div></td><td>${esc(e.what)}</td><td class="small">${esc(e.det||e.ref||'')}</td></tr>`).join('')}</tbody></table>`;
+  if(L.length>lim)o+=`<div class="row" style="margin-top:10px"><button data-act="alim">Show ${Math.min(200,L.length-lim)} more</button></div>`;
+  return o}
+async function exportAct(){try{const L=actRows(),today=dayKey(Date.now()),range=(draft.hf||draft.ht)?`Dates: ${draft.hf||'start'} to ${draft.ht||'today'}`:'All dates';
+  await xbook(`Activity log ${today}.xlsx`,[{name:'Activity log',title:'Activity log — who did what',note:range+(draft.aw?' · '+draft.aw:'')+(draft.ac?' · '+ACATN[draft.ac]:''),cols:[{h:'Date & time',w:20},{h:'Who',w:16},{h:'Role',w:20},{h:'Action',w:30},{h:'Details',w:80}],rows:L.map(e=>({v:[dtTxt(e.t),e.by||'',e.role||'',e.what,e.det||e.ref||'']}))}]);
+  setMsg('Excel activity log saved.');render()}catch(e){xErr(e)}}
 function vHist(){
   const hs=HS.some(x=>x[0]===draft.hs)?draft.hs:'daily';
   let o=`${note()}<h2>History</h2><div class="row" style="margin:12px 0">${HS.map(([k,l])=>`<button class="${hs===k?'on':''}" data-act="hs" data-id="${k}">${l}</button>`).join('')}</div>
@@ -1105,6 +1137,7 @@ function vHist(){
   if(hs==='daily'){const days=histDaily();if(!days.length)return o+`<div class="empty">Nothing recorded for these dates yet. Finished jobs, problems, accessories used and orders appear here day by day.</div>`;
     return o+`<table class="stack"><thead><tr><th>Day</th><th>Plasma</th><th>Laser</th><th>Bending</th><th>Rolling</th><th>m² cut</th><th>Plates used</th><th>Good / rejects</th><th>Problems</th><th>Accessories used</th><th>Plates ordered / received</th><th></th></tr></thead><tbody>${days.map(r=>{const P=r.mach.plasma,L=r.mach.laser,B=r.mach.bend,R=r.mach.roll,op=draft.hopen===r.k;
       return `<tr><td><b>${esc(fmtDay(r.k))}</b></td><td class="n">${P.n} sheet${P.n===1?'':'s'}</td><td class="n">${L.n} sheet${L.n===1?'':'s'}</td><td class="n">${B.n} job${B.n===1?'':'s'}</td><td class="n">${R.n} job${R.n===1?'':'s'}</td><td class="n">${f2(P.m2+L.m2)}</td><td class="n">${P.pl+L.pl} (${f2(P.pa+L.pa)} m²)</td><td class="n">${P.good+L.good+B.good} / ${P.rej+L.rej+B.rej}</td><td class="n">${r.prob||'—'}</td><td class="n">${r.acc||'—'}</td><td class="n">${r.ordered||0} / ${r.received||0}</td><td>${r.jobs.length?`<button class="sm${op?' on':''}" data-act="hopen" data-id="${esc(r.k)}">${op?'Close':'Jobs'}</button>`:''}</td></tr>${op?`<tr class="xp"><td colspan="11"><div class="scroll"><table class="xl"><thead><tr><th>Start</th><th>End</th><th>Duration</th><th>Sheet</th><th>Machine</th><th>Gas</th><th>Material</th><th>Job numbers</th><th>m²</th><th title="Plates used minus leftovers entered">Used m²</th><th>Good</th><th>Rejects</th><th>Operator</th><th></th></tr></thead><tbody>${r.jobs.sort((a,b)=>num(a.startedAt||a.endedAt)-num(b.startedAt||b.endedAt)).map(j=>`<tr>${[dayKey(j.startedAt||j.endedAt)===r.k?hm(j.startedAt):dtm(j.startedAt),hm(j.endedAt),durTxt(j.startedAt,j.endedAt),j.id,MN(j.machine),gasName(j.machine,j.gas)||'—',mName(mat(j.materialId)),(j.lines||[]).map(l=>l.no).join(', '),isForm(j.machine)?'—':f2(jobM2(j)),isForm(j.machine)?'—':(()=>{const u=((j.result&&j.result.used)||[]).map(plate).filter(Boolean),l=((j.result&&j.result.leftovers)||[]).map(plate).filter(Boolean);return u.length?f2(Math.max(0,sumA(u)-sumA(l))):'—'})(),num(j.result&&j.result.good),num(j.result&&j.result.rej),j.operator||''].map(v=>`<td style="padding:6px 8px;white-space:nowrap">${esc(v)}</td>`).join('')}<td style="padding:4px 8px"><button class="sm${armed==='ro'+j.id?' arm':''}" data-act="reopen" data-id="${esc(j.id)}" title="Ended by mistake? Put this job back as not finished">${armed==='ro'+j.id?'Tap again to undo':'↩ Undo finish'}</button></td></tr>`).join('')}</tbody></table></div></td></tr>`:''}`}).join('')}</tbody></table>`}
+  if(hs==='act')return vAct(o);
   if(hs==='susage')return vUsage(o);
   if(hs==='orders'){const inR=hRange(),L=(S.ordLog||[]).filter(l=>inR(l.t)&&!l.undone&&l.type!=='returned').slice().reverse();if(!L.length)return o+`<div class="empty">No order history for these dates. Plates you order, receive or cancel from now on are recorded here.</div>`;
     const TL={ordered:'Ordered',received:'Received',cancelled:'Cancelled',booked:'Booked into stock',returned:'Back to order'};
@@ -1465,6 +1498,7 @@ document.addEventListener('input',e=>{
   else if(d.blo){ls.set('blo',t.value);applyBlo();return}
   else if(d.hd==='hq'){draft.hq=t.value;render();return}
   else if(d.hd==='pq'){draft.pq=t.value;render();return}
+  else if(d.hd==='aq'){draft.aq=t.value;draft.alim=0;render();return}
   else if(d.na){draft.na[d.na]=t.value;return}
   else if(d.ch&&draft.chg){draft.chg[d.ch]=t.value;if(d.ch==='n')render();return}
   else if(d.jq){draft.jq=t.value;render()}
@@ -1512,13 +1546,15 @@ document.addEventListener('change',e=>{
 
     else if(d.qpos){const j=S.jobs.find(x=>x.id===d.qpos);if(j&&j.status==='queued'){const qd=S.jobs.filter(x=>x.machine===j.machine&&x.status==='queued').sort(bySeq),seqs=qd.map(x=>num(x.seq)),to=Math.min(qd.length,Math.max(1,Math.round(num(t.value))))-1,from=qd.indexOf(j);if(to!==from){qd.splice(from,1);qd.splice(to,0,j);const base=seqs.every((v,k)=>k===0||v>seqs[k-1])?seqs:qd.map((_,k)=>k+1);qd.forEach((x,k)=>x.seq=base[k]);setMsg(`${j.id} moved to #${to+1} in line.`);save()}else render()}}
     else if(d.hd){draft[d.hd]=t.value;render()}
+    else if(d.hd2){draft[d.hd2]=t.value;draft.alim=0;render()}
     else if(d.donef){(draft.doneF||(draft.doneF={}))[d.donef]=t.value;ls.set('doneF',t.value);render()}
     else if(d.urole&&isAdmin()&&SRV){srvAct('urole',d.urole,t.value)}
     else if(d.urole&&isAdmin()){const A=AUTH(),x=A.users.find(y=>y.id===d.urole);if(x&&(t.value==='admin'||t.value==='user')){if(x.role==='admin'&&t.value!=='admin'&&A.users.filter(y=>y.role==='admin').length<=1){setMsg('Keep at least one administrator.');render();return}x.role=t.value;uSave(`${x.name} is now ${ROLE[x.role]}.`)}}
   } else if(d.hlc||d.blo){render()}
-  else if(d.hd&&d.hd!=='hq'&&d.hd!=='pq'){draft[d.hd]=t.value;render()}
+  else if(d.hd2){draft[d.hd2]=t.value;draft.alim=0;render()}
+  else if(d.hd&&d.hd!=='hq'&&d.hd!=='pq'&&d.hd!=='aq'){draft[d.hd]=t.value;render()}
   else if(d.amin){const a=(S.acc||[]).find(x=>x.id===d.amin);if(a&&num(t.value)!==num(a.min)){a.min=num(t.value);save()}}
-  else if(d.mmin){const m=mat(d.mmin);if(m&&num(t.value)!==num(m.min)){m.min=num(t.value);setMsg(`Minimum stock for ${mName(m)} set to ${f2(m.min)} m².`);save()}}
+  else if(d.mmin){const m=mat(d.mmin);if(m&&num(t.value)!==num(m.min)){m.min=num(t.value);curAct={a:'mmin',id:m.id,v:f2(m.min)};setMsg(`Minimum stock for ${mName(m)} set to ${f2(m.min)} m².`);save()}}
   else if(d.mr){const m=mat(d.mr);if(m&&num(t.value)!==num(m.reorder)){m.reorder=num(t.value);save()}}
 });
 document.addEventListener('pointerdown',e=>{const sv=e.target.closest&&e.target.closest('svg[data-phb]');if(!sv||e.button>0)return;
@@ -1543,6 +1579,7 @@ document.addEventListener('pointerdown',e=>{const sv=e.target.closest&&e.target.
 document.addEventListener('click',e=>{
   try{if(!ac)ac=new (window.AudioContext||window.webkitAudioContext)();if(ac.state==='suspended')ac.resume()}catch(_){}
   const b=e.target.closest('[data-act]');if(!b)return;const a=b.dataset.act,id=b.dataset.id;
+  curAct=ACTL[a]?{a,id,edit:a==='addJob'&&draft.job&&draft.job.editId||'',det0:(()=>{try{return id?refTxt(id):''}catch(e){return ''}})()}:null;setTimeout(()=>{curAct=null},0);
   if(a==='wpOpen'){draft.wpOpen=!draft.wpOpen;render();scrollTo({top:0,behavior:'smooth'});return}
   if(a==='stab'){draft.stab=id;render();return}
   if(a==='wgrp'){draft.wgrp=id;render();return}
@@ -1694,7 +1731,8 @@ document.addEventListener('click',e=>{
   else if(a==='hs'){draft.hs=id;render()}
   else if(a==='hopen'){draft.hopen=draft.hopen===id?'':id;render()}
   else if(a==='hclr'){draft.hf='';draft.ht='';render()}
-  else if(a==='hxls'){draft.hs==='susage'?exportUsage():exportHist()}
+  else if(a==='hxls'){draft.hs==='susage'?exportUsage():draft.hs==='act'?exportAct():exportHist()}
+  else if(a==='alim'){draft.alim=(num(draft.alim)||200)+200;render()}
   else if(a==='hug'){draft.hug=id;render()}
   else if(a==='useMin'){const m=mat(id),v=num(e.target.closest('[data-v]')?.dataset.v);if(m&&v>0){m.reorder=v;setMsg(`Reorder level for ${mName(m)} set to ${f2(v)} m².`);save()}}
   else if(a==='am'){draft.am=id||'';render()}
