@@ -297,7 +297,7 @@ const rset=()=>new Set(S.jobs.filter(j=>j.status!=='done').flatMap(j=>j.plates||
 const platesOf=(mid,st)=>S.plates.filter(p=>p.materialId===mid&&(!st||p.status===st));
 const sumA=arr=>arr.reduce((x,p)=>x+area(p),0);
 const jNeed=j=>(j.lines||[]).reduce((x,l)=>x+num(l.m2),0);
-const pendMat=j=>j.status==='queued'&&!isForm(j.machine)&&!!j.materialId&&!!mat(j.materialId)&&!(j.plates||[]).map(plate).some(p=>p&&p.status==='available');
+const pendMat=j=>j.status==='queued'&&!isForm(j.machine)&&!!j.materialId&&!!mat(j.materialId)&&!(j.plates||[]).map(plate).some(p=>p&&(p.status==='available'||p.status==='scrap'));
 function pendInfo(j){const need=jNeed(j),on=S.plates.filter(p=>p.materialId===j.materialId&&p.status==='ordered'),eta=on.map(p=>p.eta).filter(Boolean).sort()[0];return `${need?'needs '+f2(need)+' m² · ':''}${on.length?`${on.length} plate(s) on order${eta?' · ETA '+etaTxt(eta):''}`:'none on order'}`}
 const normNo=v=>String(v==null?'':v).split(',').map(x=>{x=x.trim();if(!x)return x;if(/^E-00/i.test(x))return 'E-00'+x.slice(4);return /^\d/.test(x)?'E-00'+x:x}).filter((x,i,a)=>x||a.length===1).join(', ');
 function fixNos(){let n=0;const f=o=>{if(!o||o.no==null)return;const v=normNo(o.no);if(v!==o.no){o.no=v;n++}};
@@ -541,7 +541,7 @@ function vPlan(){
   const free=S.plates.filter(p=>p.materialId===dj.materialId&&p.status==='available'&&!rs.has(p.id)).sort((a,b)=>area(b)-area(a));
   const szs=[...new Set(free.map(pDesc))];if(dj.sz&&!szs.includes(dj.sz))dj.sz='';
   const shown=dj.sz?free.filter(p=>pDesc(p)===dj.sz):free;
-  dj.plates=dj.plates.filter(id=>free.some(p=>p.id===id));
+  dj.plates=dj.plates.filter(id=>free.some(p=>p.id===id)||(()=>{const p=plate(id);return p&&p.status==='scrap'&&p.materialId===dj.materialId})());
   const ph=dj.machine==='laser'?'CypNest job name':'FastNest job name';
   const past=k=>[...new Set(S.jobs.map(j=>j[k]).filter(Boolean))].map(v=>`<option value="${esc(v)}">`).join('');
   let o=`${note()}<h2>Job sequence</h2><p class="mut">You set the order and pick which plates each job is cut from. Operators can only start the job at the top of their machine's list.</p>
@@ -558,7 +558,9 @@ function vPlan(){
   o+=jobNoGrid(dj,isBend);
   if(!isBend)o+=bendAfterForm(dj);
   if(!isBend&&dj.materialId){o+=`<p style="margin:16px 0 8px"><b>Cut from plate(s)</b> <span class="small mut" id="selA">${selTxt()}</span></p>`;
-    o+=free.length?`<div class="plist">${shown.map(p=>`<label class="chk"><input type="checkbox" data-pp="${esc(p.id)}"${dj.plates.includes(p.id)?' checked':''}>${esc(p.id)} · ${esc(pDesc(p))} · ${f2(area(p))} m²${p.origin==='offcut'?' · offcut':''}</label>`).join('')}</div>`:`<p class="warn">No free plates of ${esc(mName(mat(dj.materialId)))} in stock. You can still queue the job; it will show as short.</p>`}
+    o+=free.length?`<div class="plist">${shown.map(p=>`<label class="chk"><input type="checkbox" data-pp="${esc(p.id)}"${dj.plates.includes(p.id)?' checked':''}>${esc(p.id)} · ${esc(pDesc(p))} · ${f2(area(p))} m²${p.origin==='offcut'?' · offcut':''}</label>`).join('')}</div>`:`<p class="warn">No free plates of ${esc(mName(mat(dj.materialId)))} in stock. You can still queue the job; it will show as short.</p>`;
+    const rs2=rset(),scr=S.plates.filter(p=>p.materialId===dj.materialId&&p.status==='scrap'&&(!rs2.has(p.id)||dj.plates.includes(p.id))).sort((a,b)=>area(b)-area(a));
+    if(scr.length)o+=`<details style="margin-top:10px"${dj.plates.some(id=>scr.some(p=>p.id===id))?' open':''}><summary><b>♻ Use scrap pieces</b> <span class="small mut">— ${scr.length} small piece${scr.length===1?'':'s'} of ${esc(mName(mat(dj.materialId)))} kept as scrap (not counted in stock)</span></summary><div class="plist" style="margin-top:8px">${scr.map(p=>`<label class="chk"><input type="checkbox" data-pp="${esc(p.id)}"${dj.plates.includes(p.id)?' checked':''}>♻ ${esc(p.id)} · ${esc(pDesc(p))} · ${f2(area(p))} m² · scrap</label>`).join('')}</div></details>`}
   if(assets)o+=`<p style="margin:16px 0 4px"><b>Photos for the operator</b> <span class="small mut">Drawing, part, setup — anything that helps at the machine.</span></p>${pics(dj.photos,false,'rmPh')}<div style="margin-top:8px">${uplBtn('data-up="draft"','+ Add photo')}</div>`;
   o+=`<div style="margin-top:14px;max-width:320px">${dj.editId?`<div class="row"><button class="go" data-act="addJob" style="flex:1">Save changes to ${esc(dj.editId)}</button><button data-act="jobEditX">Cancel edit</button></div>`:`<button class="go" data-act="addJob" style="width:100%">Add to end of queue</button>`}</div></div><div class="grid3">`;
   if(hid('newjob')){const i=o.indexOf('<div class="panel" style="margin-bottom:22px" id="njp">'),k=o.indexOf('<div class="grid3">');if(i>=0&&k>i)o=o.slice(0,i)+`<div class="panel" style="margin-bottom:22px"><div class="row"><h3>New job</h3><span class="sp"></span>${hBtn('newjob')}</div></div>`+o.slice(k)}
@@ -624,7 +626,7 @@ function reopenJob(j){if(!j||j.status!=='done')return 'This job is not finished.
   const usedL=lefts.filter(p=>p.status==='used'||S.jobs.some(x=>x.id!==j.id&&x.status!=='done'&&(x.plates||[]).includes(p.id)));if(usedL.length)return `Cannot undo: leftover ${usedL.map(p=>p.id).join(', ')} is already used or reserved for another job.`;
   const bj=S.jobs.find(x=>x.fromJob===j.id);if(bj&&bj.status!=='queued')return `Cannot undo: the bending job ${bj.id} made from it has already ${bj.status==='done'?'finished':'started'}.`;
   const back=(R0.used||[]).map(plate).filter(Boolean),lost=back.filter(p=>p.status!=='used'||(p.usedBy&&p.usedBy!==j.id));if(lost.length)return `Cannot undo: plate ${lost.map(p=>p.id).join(', ')} has changed since.`;
-  for(const p of back){p.status='available';delete p.usedBy;delete p.usedAt}
+  for(const p of back){p.status=p.fromScrap?'scrap':'available';delete p.fromScrap;delete p.usedBy;delete p.usedAt}
   S.plates=S.plates.filter(p=>!ids.has(p.id));if(bj)S.jobs=S.jobs.filter(x=>x!==bj);
   const running=S.jobs.filter(x=>x.machine===j.machine&&x.status==='running').length;
   (j.reopenLog||(j.reopenLog=[])).push({t:Date.now(),endedAt:j.endedAt,result:R0,by:(typeof srv!=='undefined'&&srv&&srv.me&&srv.me.name)||''});
@@ -649,7 +651,7 @@ function m2Txt(dj){const t=(dj.lines||[]).reduce((x,l)=>x+num(l.m2),0),ps=(dj.pl
 const nosTxt=j=>(j.lines||[]).map(l=>l.no+(num(l.m2)?' ('+f2(l.m2)+' m²)':'')).join(', ');
 function ticket(j,i,n,cmp){
   const m=mat(j.materialId),run=j.status==='running',ps=(j.plates||[]).map(plate);
-  let w='';if(m&&!isForm(j.machine)){if(pendMat(j))w='⏳ Pending material — '+esc(pendInfo(j))+'. The operator can see it but cannot start it; it becomes ready by itself when the plates arrive.';else if(ps.some(p=>!p||p.status!=='available'))w='A plate on this job is no longer in stock'}
+  let w='';if(m&&!isForm(j.machine)){if(pendMat(j))w='⏳ Pending material — '+esc(pendInfo(j))+'. The operator can see it but cannot start it; it becomes ready by itself when the plates arrive.';else if(ps.some(p=>!p||(p.status!=='available'&&p.status!=='scrap')))w='A plate on this job is no longer in stock'}
   const chip=run?`<span class="chip run pulse">Running · ${esc(j.operator||'')}</span>${j.gas?' '+gasChip(j):''}`:(n>1?`<label class="chip ok qpos" title="Choose a new place in the queue">#<select data-qpos="${esc(j.id)}" aria-label="Place in line for ${esc(j.id)}">${Array.from({length:n},(_,k)=>`<option value="${k+1}"${k===i?' selected':''}>${k+1}</option>`).join('')}</select> in line</label>`:`<span class="chip ok">#${i+1} in line</span>`);
   if(cmp)return `<div class="ticket cmp${run?' run':''}"><div class="row"><span class="tno">${esc(j.id)}</span><span class="sp"></span>${chip}</div><div style="font-weight:600">${esc(j.part)}</div>${(j.lines||[]).length?`<div class="small"><b>Job number</b> ${esc(nosTxt(j))}</div>`:''}${w?`<div class="warn small">${w}</div>`:''}</div>`;
   let o=`<div class="ticket${run?' run':''}"><div class="row"><span class="tno">${esc(j.id)}</span><span class="sp"></span>${chip}</div>
@@ -1687,7 +1689,7 @@ document.addEventListener('click',e=>{
     if(lo.some(p=>p.status==='used'||S.jobs.some(x=>x.id!==j.id&&x.status!=='done'&&(x.plates||[]).includes(p.id)))){setMsg(`${j.id} can’t be reopened: one of its leftover pieces is already used or planned for another job.`);render();return}
     const bj=S.jobs.find(x=>x.fromJob===j.id);if(bj&&bj.status!=='queued'){setMsg(`${j.id} can’t be reopened: its bending job ${bj.id} has already started.`);render();return}
     (j.reopenLog||(j.reopenLog=[])).push({t:Date.now(),endedAt:j.endedAt,result:r,toQueue:true,by:(typeof srv!=='undefined'&&srv&&srv.me&&srv.me.name)||''});
-    for(const pid of r.used||[]){const p=plate(pid);if(p&&p.usedBy===j.id){p.status='available';delete p.usedBy;delete p.usedAt}}
+    for(const pid of r.used||[]){const p=plate(pid);if(p&&p.usedBy===j.id){p.status=p.fromScrap?'scrap':'available';delete p.fromScrap;delete p.usedBy;delete p.usedAt}}
     if(bj)S.jobs=S.jobs.filter(x=>x!==bj);
     const loIds=new Set(lo.map(p=>p.id));S.plates=S.plates.filter(p=>!loIds.has(p.id));
     const qd=S.jobs.filter(x=>x.machine===j.machine&&x.status==='queued');
@@ -1722,7 +1724,7 @@ document.addEventListener('click',e=>{
   else if(a==='end'){const j=S.jobs.find(x=>x.id===id),e2=draft.end;
     if(j&&!isForm(j.machine)&&mat(j.materialId)&&!e2.pieces.length&&!e2.noLeft){setMsg('Choose the leftover first: “There is leftover” (add the pieces) or “No leftover”.');render();document.querySelector('.lochoice')?.scrollIntoView({block:'center'});return}
     {const k=e2.pieces.findIndex(p=>shapeProblem(p));if(k>=0){setMsg(`Leftover piece ${k+1}: ${shapeProblem(e2.pieces[k])}.`);render();return}}
-    const used=(j.plates||[]).filter(pid=>(e2.used||[]).includes(pid));for(const pid of used){const p=plate(pid);if(p){p.status='used';p.usedBy=j.id;p.usedAt=Date.now()}}
+    const used=(j.plates||[]).filter(pid=>(e2.used||[]).includes(pid));for(const pid of used){const p=plate(pid);if(p){if(p.status==='scrap')p.fromScrap=true;p.status='used';p.usedBy=j.id;p.usedAt=Date.now()}}
     const ids=[];for(const p of e2.pieces){const pid=nextId('P-',S.plates,0);const sh=shapeOf(p),dd={};for(const k of (sh==='poly'?[]:SHAPES[sh].f))dd[k]=num(p.d[k]);if(sh==='poly'){dd.pts=p.d.pts;if(p.d.holes&&p.d.holes.length)dd.holes=p.d.holes}S.plates.push({id:pid,materialId:j.materialId,shape:sh,d:withBox(sh,dd),status:p.keep==='keep'?'available':'scrap',origin:'offcut',fromJob:j.id,createdAt:Date.now()});ids.push(pid)}
     if((j.lines||[]).length>1&&e2.lr){e2.good=e2.lr.reduce((x,r)=>x+num(r.good),0);e2.rej=e2.lr.reduce((x,r)=>x+num(r.rej),0)}
     j.status='done';j.endedAt=Date.now();j.result={good:num(e2.good),rej:num(e2.rej),used,leftovers:ids,...(ids.length?{}:{noLeftover:true}),...((j.lines||[]).length>1&&e2.lr?{lines:j.lines.map((l,i)=>({no:l.no,good:num(e2.lr[i]?.good),rej:num(e2.lr[i]?.rej)}))}:{})};draft.end={jobId:''};
