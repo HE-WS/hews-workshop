@@ -1425,15 +1425,26 @@ function vLoginInner(){if(SRV&&srv.down)return `<div class="lgwrap"><div class="
 function doLogin(){const A=AUTH(),lg=draft.lg||{};if(Date.now()<lgLock)return;
   const fail=()=>{lgFail++;if(lgFail>=5){lgFail=0;lgLock=Date.now()+30000;setTimeout(render,30100)}lg.pw='';setMsg('Wrong name or password.');render();$('#lgP')?.focus()};
   if(lg.mode==='plan'){const u=A.users.find(x=>normN(x.name)===normN(lg.name));if(!u||pwHash(lg.pw||'',u.salt)!==u.hash)return fail();
-    setSess({k:'u',id:u.id,h:u.hash.slice(0,16)});lgFail=0;draft.lg={mode:''};msg='';location.hash='#plan';render();return}
+    setSess({k:'u',id:u.id,h:u.hash.slice(0,16)});loginPend='in';lgFail=0;draft.lg={mode:''};msg='';location.hash='#plan';render();return}
   if(lg.mode==='op'&&OPK[lg.kind]){const o=A.op[lg.kind];if(!o||!o.hash||pwHash(lg.pw||'',o.salt)!==o.hash)return fail();
-    setSess({k:lg.kind,h:o.hash.slice(0,16)});lgFail=0;draft.lg={mode:''};msg='';if(!OPK[lg.kind].m.includes(opM)){opM=OPK[lg.kind].m[0];ls.set('opM',opM)}location.hash='#operator';render()}}
-function vSettings(){const A=SRV?admView():AUTH(),u=me(),st=draft.st||(draft.st={name:'',pw:'',role:'user',pwFor:'',npw:'',op:{}});
+    setSess({k:lg.kind,h:o.hash.slice(0,16)});loginPend='in';lgFail=0;draft.lg={mode:''};msg='';if(!OPK[lg.kind].m.includes(opM)){opM=OPK[lg.kind].m[0];ls.set('opM',opM)}location.hash='#operator';render()}}
+function loginRows(){const f=draft.lgw||'',q=String(draft.lgq||'').trim().toLowerCase(),inR=hRange?hRange():()=>true;return (S.logins||[]).filter(e=>(!f||String(e.role).startsWith(f))&&(!q||[e.name,e.role,e.dev].join(' ').toLowerCase().includes(q))).slice().reverse()}
+function loginPanel(){const L=loginRows(),lim=num(draft.lglim)||100;
+  let o=`<div class="panel" style="grid-column:1/-1"><div class="row" style="align-items:center"><h3 style="margin:0">Log-in history</h3><span class="sp"></span>${dls&&L.length?`<button data-act="xlsLog">Export to Excel</button>`:''}</div><p class="small mut" style="margin:4px 0 10px">Every log-in and log-out by planners, the administrator and operators, with the time and the device used. Passwords are never shown — they are stored encrypted; use <b>Change password</b> if someone forgot theirs.</p>
+  <div class="row" style="gap:10px;margin-bottom:10px;align-items:flex-end"><div style="min-width:160px"><label for="lgw">Who</label><select id="lgw" data-hd2="lgw"><option value="">Everyone</option>${['Planner','Operator','Admin'].map(r=>`<option${draft.lgw===r?' selected':''}>${r}</option>`).join('')}</select></div><div style="flex:1;max-width:300px"><label for="lgq">Search</label><input id="lgq" data-hd="lgq" value="${esc(draft.lgq||'')}" placeholder="Name, device…" autocomplete="off"></div></div>`;
+  if(!L.length)return o+`<div class="empty">No log-ins recorded yet. From now on every log-in appears here.</div></div>`;
+  o+=`<table class="stack"><thead><tr><th>Date &amp; time</th><th>Who</th><th>Role</th><th></th><th>Device</th></tr></thead><tbody>${L.slice(0,lim).map(e=>`<tr><td>${esc(dtTxt(e.t))}</td><td><b>${esc(e.name||'—')}</b></td><td><span class="chip${String(e.role).startsWith('Operator')?'':' ok'}">${esc(e.role||'—')}</span></td><td>${e.type==='out'?'<span class="small mut">Logged out</span>':'<b>Logged in</b>'}</td><td class="small">${esc(e.dev||'')}</td></tr>`).join('')}</tbody></table>`;
+  if(L.length>lim)o+=`<div class="row" style="margin-top:10px"><button data-act="lglim">Show ${Math.min(100,L.length-lim)} more</button></div>`;
+  return o+`</div>`}
+const lastIn=name=>{const L=(S.logins||[]);for(let i=L.length-1;i>=0;i--)if(L[i].type==='in'&&normN(L[i].name)===normN(name))return L[i];return null};
+const lastOp=kind=>{const L=(S.logins||[]);for(let i=L.length-1;i>=0;i--)if(L[i].type==='in'&&String(L[i].role).startsWith('Operator')&&String(L[i].role).includes(kind==='cut'?'cutting':'bending'))return L[i];return null};
+async function exportLog(){try{const L=loginRows();await xbook(`Log-in history ${dayKey(Date.now())}.xlsx`,[{name:'Log-ins',title:'Log-in history',cols:[{h:'Date & time',w:20},{h:'Who',w:18},{h:'Role',w:20},{h:'Action',w:12},{h:'Device',w:30}],rows:L.map(e=>({v:[dtTxt(e.t),e.name||'',e.role||'',e.type==='out'?'Logged out':'Logged in',e.dev||'']}))}]);setMsg('Excel log-in history saved.');render()}catch(e){xErr(e)}}
+function vSettings(){flushLogin();const A=SRV?admView():AUTH(),u=me(),st=draft.st||(draft.st={name:'',pw:'',role:'user',pwFor:'',npw:'',op:{}});
   const nAdm=A.users.filter(x=>x.role==='admin').length,dt=t=>t?new Date(t).toLocaleDateString():'';
   let o=`<h2>⚙ Settings</h2><p class="mut" style="margin-top:0">Only the administrator sees this page.</p>${note()}<div class="stgrid">`;
   o+=`<div class="panel"><h3>Planner log-ins</h3><p class="small mut" style="margin:4px 0 10px"><b>Administrator</b>: full program + this Settings page. <b>User</b>: full program (jobs, stock, orders) without Settings.</p>
-  <table class="stack"><thead><tr><th>Name</th><th>Role</th><th>Added</th><th></th></tr></thead><tbody>${A.users.map(x=>{const self=x.id===u.id,lastAdm=x.role==='admin'&&nAdm<=1;
-    return `<tr><td><b>${esc(x.name)}</b>${self?' <span class="small mut">(you)</span>':''}</td><td>${lastAdm?`<span class="role adm">Administrator</span>`:`<select data-urole="${esc(x.id)}" aria-label="Role for ${esc(x.name)}">${Object.entries(ROLE).map(([k,l])=>`<option value="${k}"${x.role===k?' selected':''}>${l}</option>`).join('')}</select>`}</td><td class="small">${dt(x.createdAt)}</td>
+  <table class="stack"><thead><tr><th>Name</th><th>Role</th><th>Added</th><th>Last log-in</th><th></th></tr></thead><tbody>${A.users.map(x=>{const self=x.id===u.id,lastAdm=x.role==='admin'&&nAdm<=1;
+    return `<tr><td><b>${esc(x.name)}</b>${self?' <span class="small mut">(you)</span>':''}</td><td>${lastAdm?`<span class="role adm">Administrator</span>`:`<select data-urole="${esc(x.id)}" aria-label="Role for ${esc(x.name)}">${Object.entries(ROLE).map(([k,l])=>`<option value="${k}"${x.role===k?' selected':''}>${l}</option>`).join('')}</select>`}</td><td class="small">${dt(x.createdAt)}</td><td class="small">${(()=>{const l=lastIn(x.name);return l?esc(dtTxt(l.t))+`<div class="mut">${esc(l.dev||'')}</div>`:'<span class="mut">—</span>'})()}</td>
     <td><div class="row" style="justify-content:flex-end">${st.pwFor===x.id?`<input type="password" id="npw" data-st="npw" value="${esc(st.npw||'')}" placeholder="New password" style="max-width:180px" autocomplete="new-password"><button class="sm go" data-act="uPwSave" data-id="${esc(x.id)}">Save</button><button class="sm" data-act="uPw" data-id="">Cancel</button>`:`<button class="sm" data-act="uPw" data-id="${esc(x.id)}">Change password</button>`}
     ${SRV&&!self?`<button class="sm" data-act="uOut" data-id="${esc(x.id)}" title="Log ${esc(x.name)} out on every device">Log out</button>`:''}
     ${self||lastAdm?'':`<button class="sm${armed==='u'+x.id?' arm':''}" data-act="uDel" data-id="${esc(x.id)}">${armed==='u'+x.id?'Tap again to remove':'Remove'}</button>`}</div></td></tr>`}).join('')}</tbody></table>
@@ -1441,12 +1452,13 @@ function vSettings(){const A=SRV?admView():AUTH(),u=me(),st=draft.st||(draft.st=
   <div style="flex:1;min-width:160px"><label for="stP">Password</label><input id="stP" type="password" data-st="pw" value="${esc(st.pw||'')}" autocomplete="new-password" placeholder="At least 6 characters"></div>
   <div style="min-width:170px"><label for="stR">Role</label><select id="stR" data-st="role">${Object.entries(ROLE).map(([k,l])=>`<option value="${k}"${st.role===k?' selected':''}>${l}</option>`).join('')}</select></div><button class="go" data-act="uAdd">+ Add</button></div></div>`;
   o+=`<div class="panel"><h3>Operator passwords</h3><p class="small mut" style="margin:4px 0 10px">Operators choose <b>Cutting</b> or <b>Bending</b> and type this password. They only see the Operator page for their machines. Changing a password logs out every screen using it.</p>
-  <table class="stack"><thead><tr><th>Operator</th><th>Machines</th><th>Password</th><th>New password</th></tr></thead><tbody>${Object.entries(OPK).map(([k,x])=>{const c=A.op[k];
-    return `<tr><td><b>${x.name}</b></td><td class="small">${x.sub}</td><td>${c&&c.hash?`<span class="chip ok">Set</span> <span class="small mut">${dt(c.at)}</span>`:'<span class="chip" style="background:#fde2e0;color:#a61b0f">Not set</span>'}</td>
+  <table class="stack"><thead><tr><th>Operator</th><th>Machines</th><th>Password</th><th>Last log-in</th><th>New password</th></tr></thead><tbody>${Object.entries(OPK).map(([k,x])=>{const c=A.op[k];
+    return `<tr><td><b>${x.name}</b></td><td class="small">${x.sub}</td><td>${c&&c.hash?`<span class="chip ok">Set</span> <span class="small mut">${dt(c.at)}</span>`:'<span class="chip" style="background:#fde2e0;color:#a61b0f">Not set</span>'}</td><td class="small">${(()=>{const l=lastOp(k);return l?esc(dtTxt(l.t))+`<div class="mut">${esc(l.dev||'')}</div>`:'<span class="mut">—</span>'})()}</td>
     <td><div class="row"><input type="password" id="op_${k}" data-sto="${k}" value="${esc((st.op||{})[k]||'')}" placeholder="New password" style="max-width:200px" autocomplete="new-password"><button class="sm go" data-act="opPw" data-id="${k}">Save</button>${SRV&&c&&(c.hash||c.set)?`<button class="sm" data-act="opOut" data-id="${k}" title="Log out every screen using the ${x.name} password">Log out</button>`:''}</div></td></tr>`}).join('')}</tbody></table>${SRV?`<p class="small mut" style="margin-top:8px"><b>Log out</b> signs that person or operator screen out on every device within about a minute. They can log in again with their password; change the password if they should not.</p>`:''}</div>`;
   if(window.HE_IMPORT)o+=`<div class="panel"><h3>Bring in data from the workshop server</h3><p class="small mut" style="margin:4px 0 10px">Moving from the WiFi website? Choose the file <b>data\\state.json</b> from the old website folder. Jobs, stock, plates, accessories and history are copied here; log-ins are not (create them above). <b>This replaces the data on this website.</b></p>
     ${draft.imp?`<div class="warn">Ready to import: ${esc(draft.imp.sum)}</div><div class="row" style="margin-top:8px"><button class="go" data-act="impGo">${armed==='imp'?'Tap again to replace the data':'Import now'}</button><button data-act="impX">Cancel</button></div>`:`<label class="upl">📂 Choose state.json<input type="file" accept=".json,application/json" data-imp="1"></label>`}</div>`;
   o+=`<div class="panel"><h3>Good to know</h3><ul class="small" style="margin:6px 0 0;padding-left:18px;line-height:1.6"><li>Each screen stays logged in until someone presses <b>Log out</b> (top right).</li><li>Removing a person or changing a password logs that person out at once.</li><li>The style (wallpaper, blocks, header line) is still chosen per screen.</li></ul></div>`;
+  o+=loginPanel();
   return o+'</div>'}
 /* ---------- Welcome page around the log-in ---------- */
 let welT=0;
@@ -1461,7 +1473,11 @@ function vLogin(){const c=welClock(),mk=document.querySelector('.brand svg.mark'
   <div class="wbody">${vLoginInner()}</div>
   <footer class="wfoot">© ${new Date().getFullYear()} Hydraulic Engineering SARL · Workshop job control</footer></div>`}
 function uSave(t){save();setMsg(t)}
-function loggedIn(m,hash){srv.me=m;srv.setup=false;draft.lg={mode:''};adm=null;
+let loginPend=null;
+const devName=()=>{const u=navigator.userAgent||'';const dev=/iPad|Tablet|Android(?!.*Mobile)/i.test(u)?'Tablet':/iPhone|Android.*Mobile|Mobile/i.test(u)?'Phone':'PC';const br=/Edg\//.test(u)?'Edge':/Chrome\//.test(u)?'Chrome':/Firefox\//.test(u)?'Firefox':/Safari\//.test(u)?'Safari':'Browser';const os=/Windows/.test(u)?'Windows':/Android/.test(u)?'Android':/iPhone|iPad|Mac OS/.test(u)?'Apple':/Linux/.test(u)?'Linux':'';return [dev,os,br].filter(Boolean).join(' · ')};
+function logLogin(type,u){u=u||me();if(!u)return;S.logins=[...(S.logins||[]),{t:Date.now(),type,name:u.name||'',role:roleName(u),dev:devName()}].slice(-1500)}
+function flushLogin(){if(!loginPend||!ready||!me())return;const t=loginPend;loginPend=null;logLogin(t);save()}
+function loggedIn(m,hash){srv.me=m;loginPend='in';srv.setup=false;draft.lg={mode:''};adm=null;
   if(m.role==='op'){const al=OPK[m.kind].m;if(!al.includes(opM)){opM=al[0];ls.set('opM',opM)}location.hash='#operator'}else location.hash=hash||'#plan';
   ready=false;render();startData()}
 let srvBusy=false;
@@ -1469,7 +1485,7 @@ async function srvAct(a,id,val){if(srvBusy)return;srvBusy=true;
   const st=draft.st||{},lg=draft.lg||{},nm=x=>((adm&&adm.users||[]).find(u=>u.id===x)||{}).name||'';
   const ok=(d,t)=>{if(d&&d.users)adm=d;setMsg(t);render()};
   try{
-    if(a==='logout'){try{await SRV.logout()}catch(e){}location.replace(location.pathname);return}
+    if(a==='logout'){try{logLogin('out');const body=JSON.parse(JSON.stringify(S));if(ref)await ref.set(body)}catch(e){}try{await SRV.logout()}catch(e){}location.replace(location.pathname);return}
     if(a==='lgGo'){const r=await SRV.login(lg.mode==='plan'?{kind:'u',name:lg.name,pw:lg.pw}:{kind:lg.kind,pw:lg.pw});msg='';loggedIn(r.me);return}
     if(a==='lgSetup'){const n=String(lg.name||'').trim();
       if(!n){setMsg('Type the administrator name.');render();return}if(String(lg.pw||'').length<6){setMsg('The password needs at least 6 characters.');render();return}if(lg.pw!==lg.pw2){setMsg('The two passwords are not the same.');render();return}
@@ -1486,7 +1502,7 @@ async function srvAct(a,id,val){if(srvBusy)return;srvBusy=true;
   finally{srvBusy=false}}
 const VIEWS={login:vLogin,settings:vSettings,plan:vPlan,operator:vOp,stock:vStock,plates:vPlates,order:vOrder,jobs:vJobs,acc:vAcc,hist:vHist,alerts:vAlerts};
 function view(){const u=me();if(!u)return 'login';const h=location.hash.slice(1);if(u.role==='op')return 'operator';if(h==='settings')return u.role==='admin'?'settings':'plan';return VIEWS[h]&&h!=='login'?h:'plan'}
-function render(){
+function render(){if(loginPend&&ready)setTimeout(flushLogin,0);
   if(ready&&view()==='alerts'){if(draft.evSince==null)draft.evSince=seenT();ls.set('evSeen',String(Date.now()))}else draft.evSince=null;
   {const b=$('#bdg'),n=ready&&me()&&me().role!=='op'?lastOnes().length+unseen()+openProbs().length+accLow().length:0;if(b)b.textContent=n?String(n):''}
   if(!ready){document.body.dataset.auth='out';$('#main').innerHTML='<div class="empty">Connecting to the shop data…</div>';return}
@@ -1521,6 +1537,7 @@ document.addEventListener('input',e=>{
   else if(d.hd==='hq'){draft.hq=t.value;render();return}
   else if(d.hd==='pq'){draft.pq=t.value;render();return}
   else if(d.hd==='aq'){draft.aq=t.value;draft.alim=0;render();return}
+  else if(d.hd==='lgq'){draft.lgq=t.value;draft.lglim=0;render();return}
   else if(d.na){draft.na[d.na]=t.value;return}
   else if(d.ch&&draft.chg){draft.chg[d.ch]=t.value;if(d.ch==='n')render();return}
   else if(d.jq){draft.jq=t.value;render()}
@@ -1576,7 +1593,7 @@ document.addEventListener('change',e=>{
     else if(d.urole&&isAdmin()){const A=AUTH(),x=A.users.find(y=>y.id===d.urole);if(x&&(t.value==='admin'||t.value==='user')){if(x.role==='admin'&&t.value!=='admin'&&A.users.filter(y=>y.role==='admin').length<=1){setMsg('Keep at least one administrator.');render();return}x.role=t.value;uSave(`${x.name} is now ${ROLE[x.role]}.`)}}
   } else if(d.hlc||d.blo){render()}
   else if(d.hd2){draft[d.hd2]=t.value;draft.alim=0;render()}
-  else if(d.hd&&d.hd!=='hq'&&d.hd!=='pq'&&d.hd!=='aq'){draft[d.hd]=t.value;render()}
+  else if(d.hd&&d.hd!=='hq'&&d.hd!=='pq'&&d.hd!=='aq'&&d.hd!=='lgq'){draft[d.hd]=t.value;render()}
   else if(d.amin){const a=(S.acc||[]).find(x=>x.id===d.amin);if(a&&num(t.value)!==num(a.min)){a.min=num(t.value);save()}}
   else if(d.mmin){const m=mat(d.mmin);if(m&&num(t.value)!==num(m.min)){m.min=num(t.value);curAct={a:'mmin',id:m.id,v:f2(m.min)};setMsg(`Minimum stock for ${mName(m)} set to ${f2(m.min)} m².`);save()}}
   else if(d.mr){const m=mat(d.mr);if(m&&num(t.value)!==num(m.reorder)){m.reorder=num(t.value);save()}}
@@ -1613,7 +1630,7 @@ document.addEventListener('click',e=>{
     if(a==='uDel'){if(armed!=='u'+id){armed='u'+id;render();return}armed=''}
     if(a!=='logout'&&a!=='lgGo'&&a!=='lgSetup'&&!isAdmin())return;
     srvAct(a,id);return}
-  if(a==='logout'){setSess(null);draft.lg={mode:''};draft.st=null;draft.wpOpen=false;msg='';history.replaceState(null,'',location.pathname+location.search);render();return}
+  if(a==='logout'){logLogin('out');save();setSess(null);draft.lg={mode:''};draft.st=null;draft.wpOpen=false;msg='';history.replaceState(null,'',location.pathname+location.search);render();return}
   if(a==='lgMode'){draft.lg={mode:id||''};msg='';render();setTimeout(()=>($('#lgN')||$('#lgP'))?.focus(),0);return}
   if(a==='lgKind'){draft.lg.kind=id;draft.lg.pw='';render();setTimeout(()=>$('#lgP')?.focus(),0);return}
   if(a==='lgGo'){doLogin();return}
@@ -1791,6 +1808,8 @@ document.addEventListener('click',e=>{
   else if(a==='xlsTo'){exportTo()}
   else if(a==='xlsMin'){exportMin()}
   else if(a==='xlsStock'){exportStock()}
+  else if(a==='xlsLog'){exportLog()}
+  else if(a==='lglim'){draft.lglim=(num(draft.lglim)||100)+100;render()}
   else if(a==='opRun'){draft.opRun=id;render()}
   else if(a==='xlsP'){exportPlates()}
   else if(a==='dxfP'){const p=plate(id);if(p){const m=mat(p.materialId);exportDxf([p],dxfName(`${p.id}_${m?mName(m):''}_${pDesc(p)}`)+'.dxf',false)}}
@@ -1852,11 +1871,11 @@ async function startData(){
     if(!s.metadata.fromCache)clearTimeout(t);
     const d=s.exists?JSON.parse(JSON.stringify(s.data())):{};
     const A=k=>Array.isArray(d[k])?d[k]:[];
-    S={types:A('types'),materials:A('materials'),plates:A('plates'),jobs:A('jobs'),events:A('events'),maint:d.maint&&typeof d.maint==='object'&&!Array.isArray(d.maint)?d.maint:{},acc:A('acc'),accLog:A('accLog'),ordLog:A('ordLog'),toOrder:A('toOrder'),auth:d.auth&&typeof d.auth==='object'&&!Array.isArray(d.auth)?d.auth:{users:[],op:{}}};
+    S={types:A('types'),materials:A('materials'),plates:A('plates'),jobs:A('jobs'),events:A('events'),maint:d.maint&&typeof d.maint==='object'&&!Array.isArray(d.maint)?d.maint:{},acc:A('acc'),accLog:A('accLog'),ordLog:A('ordLog'),toOrder:A('toOrder'),act:A('act'),logins:A('logins'),auth:d.auth&&typeof d.auth==='object'&&!Array.isArray(d.auth)?d.auth:{users:[],op:{}}};
     const mx=S.events.reduce((x,e)=>Math.max(x,num(e.t)),0);
     if(evSeen==null)evSeen=mx;else{const nw=S.events.filter(e=>num(e.t)>evSeen&&!myEv.has(e.id));evSeen=Math.max(evSeen,mx);const al=nw.filter(evOn),u=me();if(al.length&&u&&u.role!=='op'){const last=al[al.length-1];beep(last.type);toast(last)}}
     if(fixNos()){const u=me();if(u&&u.role!=='op'){ready=true;save();return}}
-    ready=true;render();
+    ready=true;render();flushLogin();
   },e=>{clearTimeout(t);ready=true;setMsg('Live updates stopped ('+(e&&e.code||'error')+'). Reopen the page to reconnect.');render()});
 }
 let downT=0;
