@@ -299,7 +299,7 @@ const sumA=arr=>arr.reduce((x,p)=>x+area(p),0);
 const jNeed=j=>(j.lines||[]).reduce((x,l)=>x+num(l.m2),0);
 const pendMat=j=>j.status==='queued'&&!j.scrap&&!isForm(j.machine)&&!!j.materialId&&!!mat(j.materialId)&&!(j.plates||[]).map(plate).some(p=>p&&(p.status==='available'||p.status==='scrap'));
 function pendInfo(j){const need=jNeed(j),on=S.plates.filter(p=>p.materialId===j.materialId&&p.status==='ordered'),eta=on.map(p=>p.eta).filter(Boolean).sort()[0];return `${need?'needs '+f2(need)+' m² · ':''}${on.length?`${on.length} plate(s) on order${eta?' · ETA '+etaTxt(eta):''}`:'none on order'}`}
-const normNo=v=>String(v==null?'':v).split(',').map(x=>{x=x.trim();if(!x)return x;if(/^E-00/i.test(x))return 'E-00'+x.slice(4);return /^\d/.test(x)?'E-00'+x:x}).filter((x,i,a)=>x||a.length===1).join(', ');
+const normNo=v=>String(v==null?'':v).split(',').map(x=>{x=x.trim().replace(/^[-\s]+/,'');if(!x)return x;if(/^E-/i.test(x))return 'E-'+x.slice(2).replace(/^[-\s]+/,'');if(/^E\s*\d/i.test(x)){x=x.slice(1).trim();return /^00/.test(x)?'E-'+x:'E-00'+x}return /^\d/.test(x)?'E-00'+x:'E-'+x}).filter((x,i,a)=>x||a.length===1).join(', ');
 function fixNos(){let n=0;const f=o=>{if(!o||o.no==null)return;const v=normNo(o.no);if(v!==o.no){o.no=v;n++}};
   for(const j of S.jobs||[]){(j.lines||[]).forEach(f);((j.result&&j.result.lines)||[]).forEach(f);(j.m2Log||[]).forEach(f)}
   for(const e of S.events||[])if(e.nos){const v=normNo(e.nos);if(v!==e.nos){e.nos=v;n++}}
