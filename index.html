@@ -650,7 +650,7 @@ function jobNoGrid(dj,isBend){const n=fitLines(dj),lw=dj.lmode==='lw';
 function m2Txt(dj){const t=(dj.lines||[]).reduce((x,l)=>x+num(l.m2),0),ps=(dj.plates||[]).map(plate).filter(Boolean);return t?`Total in table: ${f2(t)} m²${ps.length?` · plates selected: ${f2(sumA(ps))} m²`:''}`:''}
 const noLock=()=>!!(draft.job&&draft.job.editId)&&!isAdmin();
 function noBox(j){if(draft.noEd===j.id&&isAdmin())return `<div class="small" style="margin:4px 0"><b>Job number</b> <span class="mut">(admin)</span><div class="row" style="gap:6px;flex-wrap:wrap;margin-top:4px">${(j.lines||[]).map((l,i)=>`<input data-noed="${i}" value="${esc(l.no)}" style="width:150px" aria-label="Job number ${i+1}">`).join('')}<button class="sm go" data-act="noSave" data-id="${esc(j.id)}">Save</button><button class="sm" data-act="noX">Cancel</button></div></div>`;
-  return `<div class="small"><b>Job number</b> ${esc(nosTxt(j))}${isAdmin()?` <button class="sm" data-act="noEd" data-id="${esc(j.id)}" title="Administrator: change the job number of this job/sheet">✎</button>`:''}</div>`}
+  return `<div class="small"><b>Job number</b> ${esc(nosTxt(j))}${isAdmin()?` <button class="sm" data-act="noEd" data-id="${esc(j.id)}" title="Administrator: change the job number of this job/sheet">✎ Change</button>`:''}</div>`}
 function renameNo(from,to){const F=String(from).trim().toUpperCase();let n=0;const fix=v=>String(v==null?'':v).split(',').map(x=>{const t=x.trim();if(t.toUpperCase()===F){n++;return to}return t}).join(', ');
   let jn=0;for(const j of S.jobs||[]){const b0=n;(j.lines||[]).forEach(l=>{l.no=fix(l.no)});if(n>b0)jn++;((j.result&&j.result.lines)||[]).forEach(l=>{l.no=fix(l.no)});(j.m2Log||[]).forEach(l=>{if(l.no!=null)l.no=fix(l.no)})}
   for(const e of S.events||[])if(e.nos)e.nos=fix(e.nos);return jn}
@@ -999,10 +999,17 @@ const mtg=m=>m?{type:m.type,grade:m.grade||'—',thick:m.thick+' mm'}:{type:'Unk
 function jobFilter(){const q=String(draft.jq||'').trim().toUpperCase(),tf=draft.jt||'';
   return jobAgg().map(a=>{if(!tf)return a;const ml=a.mlist.filter(x=>x.m&&x.m.type===tf);if(!ml.length)return null;const ents=a.entries.filter(e=>e.m&&e.m.type===tf);
     return {...a,mlist:ml,entries:ents,m2:ml.reduce((s,x)=>s+x.m2,0),done:ml.reduce((s,x)=>s+x.done,0),plan:ml.reduce((s,x)=>s+x.plan,0)}}).filter(a=>a&&(!q||a.no.toUpperCase().includes(q)))}
+function noAdminPanel(){const js=(S.jobs||[]).filter(j=>(j.lines||[]).length),lab=j=>`${j.id} · ${MN(j.machine)} · ${(j.lines||[]).map(l=>l.no).join(', ')}${j.part?' · '+j.part:''}`;
+  const act=js.filter(j=>j.status==='queued'||j.status==='running'),fin=js.filter(j=>j.status==='done').sort((a,b)=>num(b.endedAt)-num(a.endedAt));
+  const sel=js.find(j=>j.id===draft.cjob),allNos=[...new Set(js.flatMap(j=>(j.lines||[]).flatMap(l=>String(l.no).split(',').map(x=>x.trim()).filter(Boolean))))].sort();
+  return `<div class="panel" style="margin:14px 0 18px;border-left:4px solid var(--brand,#F6D400)"><h3 style="margin:0 0 4px">🔒 Change a job number <span class="small mut">— administrator only</span></h3><p class="small mut" style="margin:0 0 12px">Planners cannot change job numbers after the job is made. Every change is saved in History → Activity log (old → new).</p>
+  <div class="form" style="max-width:1100px"><div style="grid-column:span 2"><label for="cjob">1 · In a job or after the job — choose the job</label><select id="cjob" data-cjob="1"><option value="">Choose a job…</option>${act.length?`<optgroup label="Waiting / running (in job)">${act.map(j=>`<option value="${esc(j.id)}"${draft.cjob===j.id?' selected':''}>${esc(lab(j))}</option>`).join('')}</optgroup>`:''}${fin.length?`<optgroup label="Finished (after job)">${fin.slice(0,300).map(j=>`<option value="${esc(j.id)}"${draft.cjob===j.id?' selected':''}>${esc(lab(j))}</option>`).join('')}</optgroup>`:''}</select></div></div>
+  ${sel?`<div style="margin:10px 0 4px"><b>${esc(sel.id)}</b> <span class="chip">${sel.status==='done'?'Finished':sel.status==='running'?'Running':'Waiting'}</span><div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px">${(sel.lines||[]).map((l,i)=>`<input data-noed="${i}" value="${esc(l.no)}" style="width:170px" aria-label="Job number ${i+1}">`).join('')}<button class="go" data-act="noSave" data-id="${esc(sel.id)}">Save new job number</button><button data-act="cjobX">Cancel</button></div></div>`:''}
+  <div class="form" style="max-width:1100px;margin-top:14px"><div><label for="cnOld">2 · Or rename a job number everywhere — old number</label><input id="cnOld" list="cnList" value="${esc(draft.cnOld||'')}" placeholder="e.g. E-00890-2" autocomplete="off"><datalist id="cnList">${allNos.map(n=>`<option value="${esc(n)}">`).join('')}</datalist></div><div><label for="noRenIn">New number</label><input id="noRenIn" placeholder="e.g. E-00980-2" autocomplete="off"></div><div><button class="go" data-act="noRenGo2" style="width:100%">Rename on every job and sheet</button></div></div></div>`}
 function vJobs(){
   const all=jobAgg(),list=jobFilter(),tn=[...new Set(S.materials.map(m=>m.type))],tf=tn.includes(draft.jt)?draft.jt:'';
   const tot=list.reduce((x,a)=>x+a.m2,0),td=list.reduce((x,a)=>x+a.done,0);
-  let o=`${note()}<h2>Job numbers</h2><p class="mut">m² per job number, split by material, grade and thickness, added up automatically from every sheet it appears on.</p>
+  let o=`${note()}<h2>Job numbers</h2><p class="mut">m² per job number, split by material, grade and thickness, added up automatically from every sheet it appears on.</p>${isAdmin()?noAdminPanel():''}
   <div class="row" style="margin:12px 0 10px"><div style="flex:1;max-width:340px"><label for="jqs">Search job number</label><input id="jqs" data-jq="1" value="${esc(draft.jq||'')}" placeholder="e.g. 24-101"></div><span class="sp"></span>${dls&&list.length?`<button class="go" data-act="jxls" style="align-self:end">Export to Excel</button>`:''}</div>
   <div class="row" style="margin-bottom:12px"><button class="sm${tf?'':' on'}" data-act="jt" data-id="">All materials</button>${tn.map(t=>`<button class="sm${tf===t?' on':''}" data-act="jt" data-id="${esc(t)}">${esc(t)}</button>`).join('')}</div>`;
   if(!list.length)return o+`<div class="empty">${all.length?'No job number matches.':'No job numbers yet. They appear here when you add Plasma or Laser jobs with job numbers in the Planner.'}</div>`;
@@ -1592,6 +1599,7 @@ document.addEventListener('change',e=>{
     else if(d.dm)draft.mat[d.dm]=t.value;
     else if(d.rc)draft.rc[d.rc]=t.value;
     else if(d.na){draft.na[d.na]=t.value;render()}
+    else if(d.cjob){draft.cjob=t.value;draft.noEd='';render()}
     else if(d.secidle){S.sec={...(S.sec||{}),idle:num(t.value)};curAct={a:'secSave',id:'',det0:'Auto log-out: '+(num(t.value)?t.value+' min':'never')};setMsg('Security setting saved.');save()}
     else if(d.od==='sz'){const [L,W]=t.value.split('x').map(Number);draft.ord.L=L;draft.ord.W=W;render()}
     else if(d.od){draft.ord[d.od]=t.value;if(d.od==='mk')draft.ord.mid='';render()}
@@ -1818,13 +1826,18 @@ document.addEventListener('click',e=>{
   else if(a==='noEd'){if(!isAdmin()){setMsg('Only the administrator can change job numbers.');render();return}draft.noEd=id;draft.noRen='';render()}
   else if(a==='noRen'){if(!isAdmin())return;draft.noRen=id;draft.noEd='';render()}
   else if(a==='noX'){draft.noEd='';draft.noRen='';render()}
+  else if(a==='cjobX'){draft.cjob='';render()}
+  else if(a==='noRenGo2'){if(!isAdmin())return;let old=String((document.getElementById('cnOld')||{}).value||'').trim();{const nn=normNo(old),ex=v=>(S.jobs||[]).some(j=>(j.lines||[]).some(l=>String(l.no).split(',').some(x=>x.trim().toUpperCase()===v.toUpperCase())));if(old&&!ex(old)&&ex(nn))old=nn}if(!old){setMsg('Type the old job number.');render();return}
+    const has=(S.jobs||[]).some(j=>(j.lines||[]).some(l=>String(l.no).split(',').some(x=>x.trim().toUpperCase()===old.toUpperCase())));if(!has){setMsg(`No job uses the job number ${old}.`);render();return}
+    const to=normNo((document.getElementById('noRenIn')||{}).value||'');if(!to){setMsg('Type the new job number.');render();return}if(to.toUpperCase()===old.toUpperCase()){render();return}
+    const n=renameNo(old,to);curAct={a:'noRenGo',id:'',det0:old+' → '+to+' ('+n+' job'+(n===1?'':'s')+')'};setMsg(`Job number ${old} renamed to ${to} on ${n} job${n===1?'':'s'}.`);save()}
   else if(a==='noSave'){if(!isAdmin()){setMsg('Only the administrator can change job numbers.');render();return}const j=S.jobs.find(x=>x.id===id);if(!j)return;
     const vals=[...document.querySelectorAll('[data-noed]')].map(i=>normNo(i.value));if(vals.some(v=>!v)){setMsg('A job number cannot be empty.');render();return}
     const old=(j.lines||[]).map(l=>l.no),ch=[];vals.forEach((v,i)=>{if(j.lines[i]&&j.lines[i].no!==v){ch.push(j.lines[i].no+' → '+v);const rl=j.result&&(j.result.lines||[]).find(x=>x.no===j.lines[i].no);if(rl)rl.no=v;(j.m2Log||[]).forEach(x=>{if(x.no===j.lines[i].no)x.no=v});j.lines[i].no=v}});
-    draft.noEd='';if(!ch.length){render();return}(j.noLog||(j.noLog=[])).push({t:Date.now(),from:old,to:vals.slice()});
+    draft.noEd='';draft.cjob='';if(!ch.length){render();return}(j.noLog||(j.noLog=[])).push({t:Date.now(),from:old,to:vals.slice()});
     curAct={a:'noSave',id:j.id,det0:j.id+': '+ch.join(', ')};setMsg(`Job number changed on ${j.id}: ${ch.join(', ')}.`);save()}
   else if(a==='noRenGo'){if(!isAdmin())return;const to=normNo((document.getElementById('noRenIn')||{}).value||'');if(!to){setMsg('Type the new job number.');render();return}
-    if(to.toUpperCase()===String(id).toUpperCase()){draft.noRen='';render();return}const n=renameNo(id,to);draft.noRen='';
+    if(to.toUpperCase()===String(id).toUpperCase()){draft.noRen='';render();return}const n=renameNo(id,to);draft.noRen='';draft.cnOld='';
     curAct={a:'noRenGo',id:'',det0:id+' → '+to+' ('+n+' job'+(n===1?'':'s')+')'};setMsg(`Job number ${id} renamed to ${to} on ${n} job${n===1?'':'s'}.`);save()}
   else if(a==='minAdd'||a==='minAddAll'){const R=minNeeds(true).filter(x=>x.need>0&&x.parts.length&&(a==='minAddAll'||x.m.id===id));let k=0;
     for(const x of R)for(const q of x.parts){const tid='T-'+((S.toOrder||[]).reduce((y,t)=>Math.max(y,num(String(t.id).replace(/\D/g,''))),0)+1);(S.toOrder||(S.toOrder=[])).push({id:tid,materialId:x.m.id,L:q.L,W:q.W,qty:q.n,at:Date.now(),...(x.m.supplier?{supplier:x.m.supplier}:{}),fromMin:true});k+=q.n}
