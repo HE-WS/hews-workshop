@@ -1800,7 +1800,7 @@ document.addEventListener('click',e=>{
   if(a==='zoom'){zoom=id;render();return}if(a==='unzoom'){zoom='';render();return}
   if(a==='rmPh'){if(armed!=='rmPh'+id){armed='rmPh'+id;render();return}draft.job.photos=draft.job.photos.filter(x=>x!==id);assets&&assets.delete(id).catch(()=>{});armed='';render();return}
   if(a.startsWith('rmJobPh:')){const j=S.jobs.find(x=>x.id===a.slice(8));if(armed!==a+id){armed=a+id;render();return}if(j){j.photos=(j.photos||[]).filter(x=>x!==id);assets&&assets.delete(id).catch(()=>{})}armed='';save();return}
-  if(!['del','scrap','delPlate','cancelLine','ordUndo','reopen','evDel','evClear','adel','accClr','jobReopen','impGo'].includes(a))armed='';
+  if(!['del','scrap','delPlate','cancelLine','ordUndo','reopen','evDel','evClear','adel','accClr','jobReopen','impGo','jlDel','jlManDel'].includes(a))armed='';
   if(a==='addJob'){const dj=draft.job;if(!String(dj.part).trim()){setMsg('Give the job a part name first.');render();return}
     fitLines(dj);const miss=dj.lines.findIndex(l=>!String(l.no).trim());if(miss>=0){setMsg(isForm(dj.machine)?'Enter the job number.':`Enter the job number on row ${miss+1}.`);render();return}
     if(!isForm(dj.machine)){if(dj.bend!=='yes'&&dj.bend!=='no'){setMsg('Choose “Bending after cutting?”: Yes or No.');render();return}
