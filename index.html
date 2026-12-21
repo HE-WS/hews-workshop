@@ -1674,6 +1674,28 @@ let bk=null,bkLoading=false;
 function bkLoad(){if(!window.HE_HIST||bkLoading)return;bkLoading=true;window.HE_HIST.list().then(r=>{bk={list:r||[],err:''};bkLoading=false;render()}).catch(e=>{bk={list:[],err:String(e&&e.message||e)};bkLoading=false;render()})}
 const bkDl=(name,data)=>{const b=new Blob([JSON.stringify(data)],{type:'application/json'}),u=URL.createObjectURL(b),a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),10000)};
 const bkStamp=()=>new Date().toISOString().slice(0,16).replace(/[:T]/g,'-');
+/* ---------- automatic backups on this computer (IndexedDB) + daily backup file for the administrator ---------- */
+const LB={db:null,
+  open(){return this.db||(this.db=new Promise((res,rej)=>{if(!window.indexedDB)return rej(new Error('no storage'));const r=indexedDB.open('he-backups',1);r.onupgradeneeded=()=>{const d=r.result;d.createObjectStore('meta',{keyPath:'t'});d.createObjectStore('data',{keyPath:'t'})};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}))},
+  async tx(st,mode,fn){const d=await this.open();return new Promise((res,rej)=>{const t=d.transaction(st,mode);let out;try{out=fn(t)}catch(e){rej(e);return}t.oncomplete=()=>res(out&&out.result!==undefined?out.result:out);t.onerror=()=>rej(t.error);t.onabort=()=>rej(t.error)})},
+  async list(){return (await this.tx(['meta'],'readonly',t=>t.objectStore('meta').getAll()))||[]},
+  async get(ts){const r=await this.tx(['data'],'readonly',t=>t.objectStore('data').get(ts));return r&&r.d},
+  async put(m,d){return this.tx(['meta','data'],'readwrite',t=>{t.objectStore('meta').put(m);t.objectStore('data').put({t:m.t,d})})},
+  async del(ts){return this.tx(['meta','data'],'readwrite',t=>{t.objectStore('meta').delete(ts);t.objectStore('data').delete(ts)})}};
+let lbList=null,lbBusy=false,lbT=0;
+const strHash=str=>{let h=0;for(let i=0;i<str.length;i+=7)h=(h*31+str.charCodeAt(i))|0;return h+':'+str.length};
+async function lbSnap(force){if(lbBusy||!loaded||!me()||me().role==='op')return;lbBusy=true;
+  try{const data=stripS(S),str=JSON.stringify(data),h=strHash(str),L=(await LB.list()).sort((a,b)=>b.t-a.t),now=Date.now();
+    if(force||!L.length||(now-L[0].t>=3600e3&&L[0].h!==h)){const m={t:now,h,by:(me()||{}).name||'',jobs:(data.jobs||[]).length,plates:(data.plates||[]).length,kb:Math.round(str.length/1024)};await LB.put(m,data);L.unshift(m)}
+    // keep: everything of the last 24 h, then the last one of each day for 30 days
+    const seen=new Set();for(const m of L){if(now-m.t<864e5)continue;const day=dayKey(m.t);if(now-m.t>30*864e5||seen.has(day)){await LB.del(m.t)}else seen.add(day)}
+    lbList=null}catch(e){}finally{lbBusy=false}}
+function autoBackup(){if(!loaded||!me()||me().role==='op')return;lbSnap(false);clearInterval(lbT);lbT=setInterval(()=>lbSnap(false),10*60e3);
+  if(isAdmin()&&ls.get('bkAuto')!=='off'){const today=dayKey(Date.now());if(ls.get('bkDay')!==today){ls.set('bkDay',today);try{bkDl(`workshop-backup-${today}.json`,stripS(S));setMsg('Daily backup file saved to your Downloads folder ('+`workshop-backup-${today}.json`+'). Keep a copy on a USB stick or another PC now and then.')}catch(e){}}}}
+function lbHtml(){if(!window.indexedDB)return '';if(!lbList){LB.list().then(L=>{lbList=L.sort((a,b)=>b.t-a.t);render()}).catch(()=>{lbList=[];render()});return `<p class="small mut">Loading backups on this computer…</p>`}
+  return `<h3 style="margin:0 0 6px">💻 Automatic backups on this computer <span class="small mut" style="font-weight:400">(${lbList.length}) — every hour while the website is open, one per day kept for 30 days</span></h3>
+  <div class="row" style="margin-bottom:8px"><label class="chk"><input type="checkbox" data-bkauto="1"${ls.get('bkAuto')!=='off'?' checked':''}> Download a full backup file automatically once a day (first time the website is opened that day)</label><span class="sp"></span><button class="sm" data-act="lbNow">Take a backup now</button></div>
+  ${lbList.length?`<div class="scroll" style="max-height:300px;overflow:auto"><table class="stack"><thead><tr><th>Backup of</th><th>Jobs</th><th>Plates</th><th>Size</th><th></th></tr></thead><tbody>${lbList.map(m=>`<tr><td><b>${esc(new Date(m.t).toLocaleString([],{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}))}</b></td><td class="n">${m.jobs}</td><td class="n">${m.plates}</td><td class="n">${m.kb} kB</td><td><div class="row" style="flex-wrap:nowrap;gap:4px"><button class="sm" data-act="lbDl" data-id="${m.t}">⬇ Download</button>${window.HE_IMPORT?`<button class="sm${armed==='lbr'+m.t?' arm':''}" data-act="lbRs" data-id="${m.t}">${armed==='lbr'+m.t?'Sure? Put this back':'↩ Put back'}</button>`:''}</div></td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">No backups on this computer yet — the first one is taken now.</div>'}`}
 function bkPanel(){if(!isAdmin())return '';
   let o=`<div class="panel" style="grid-column:1/-1;border:2px solid #0b7a3b"><div class="row"><h3>🛟 Backups &amp; restore</h3><span class="sp"></span><button class="go" data-act="bkNow">⬇ Download full backup now</button></div>
   <p class="small mut" style="margin:4px 0 10px">Every save keeps the data as it was before, in a protected history in Supabase: every version of the last 2 days, then one per hour for 14 days, then one per day for 60 days. Pick a version to download it or to put it back. Putting one back is safe: the data of now goes into the history first, so it can be undone the same way. Download a full backup now and then and keep it on another PC or USB stick.</p>`;
@@ -1701,7 +1723,7 @@ function vSettings(){flushLogin();const A=SRV?admView():AUTH(),u=me(),st=draft.s
   <table class="stack"><thead><tr><th>Operator</th><th>Machines</th><th>Password</th><th>Last log-in</th><th>New password</th></tr></thead><tbody>${Object.entries(OPK).map(([k,x])=>{const c=A.op[k];
     return `<tr><td><b>${x.name}</b></td><td class="small">${x.sub}</td><td>${c&&c.hash?`<span class="chip ok">Set</span> <span class="small mut">${dt(c.at)}</span>`:'<span class="chip" style="background:#fde2e0;color:#a61b0f">Not set</span>'}</td><td class="small">${(()=>{const l=lastOp(k);return l?esc(dtTxt(l.t))+`<div class="mut">${esc(l.dev||'')}</div>`:'<span class="mut">—</span>'})()}</td>
     <td><div class="row"><input type="password" id="op_${k}" data-sto="${k}" value="${esc((st.op||{})[k]||'')}" placeholder="New password" style="max-width:200px" autocomplete="new-password"><button class="sm go" data-act="opPw" data-id="${k}">Save</button>${SRV&&c&&(c.hash||c.set)?`<button class="sm" data-act="opOut" data-id="${k}" title="Log out every screen using the ${x.name} password">Log out</button>`:''}</div></td></tr>`}).join('')}</tbody></table>${SRV?`<p class="small mut" style="margin-top:8px"><b>Log out</b> signs that person or operator screen out on every device within about a minute. They can log in again with their password; change the password if they should not.</p>`:''}</div>`;
-  o+=bkPanel();
+  o+=bkPanel();if(isAdmin())o+=`<div class="panel" style="grid-column:1/-1;border:2px solid #0b7a3b">${lbHtml()}</div>`;
   if(window.HE_IMPORT)o+=`<div class="panel"><h3>Bring in data from the workshop server</h3><p class="small mut" style="margin:4px 0 10px">Moving from the WiFi website? Choose the file <b>data\\state.json</b> from the old website folder. Jobs, stock, plates, accessories and history are copied here; log-ins are not (create them above). <b>This replaces the data on this website.</b></p>
     ${draft.imp?`<div class="warn">Ready to import: ${esc(draft.imp.sum)}</div><div class="row" style="margin-top:8px"><button class="go" data-act="impGo">${armed==='imp'?'Tap again to replace the data':'Import now'}</button><button data-act="impX">Cancel</button></div>`:`<label class="upl">📂 Choose state.json<input type="file" accept=".json,application/json" data-imp="1"></label>`}</div>`;
   o+=`<div class="panel"><h3>Good to know</h3><ul class="small" style="margin:6px 0 0;padding-left:18px;line-height:1.6"><li>Each screen stays logged in until someone presses <b>Log out</b> (top right).</li><li>Removing a person or changing a password logs that person out at once.</li><li>The style (wallpaper, blocks, header line) is still chosen per screen.</li></ul></div>`;
@@ -1813,6 +1835,7 @@ document.addEventListener('change',e=>{
   if(d.jls){if(!isAdmin()){render();return}const st={...(S.jlSet||{})};if(d.jls==='block')st.block=t.checked;else if(d.jls==='warn')st.warn=Math.min(100,Math.max(1,Math.round(num(t.value))||90));else st.edit=t.value==='admin'?'admin':'planner';S.jlSet=st;curAct={a:'jlSet',id:'',det0:`Warn at ${jlS().warn} % · block over limit ${jlS().block?'on':'off'} · edit: ${jlS().edit==='admin'?'administrator only':'planners and administrator'}`};setMsg('Limit settings saved.');save();return}
   if(d.jlmode){if(!canJl()){render();return}const r=jlEnsure(d.jlmode);r.mode=t.value==='sheet'?'sheet':'job';curAct={a:'jlMode',id:'',det0:`${r.no} · ${JLMODE[r.mode]}`};setMsg('Saved.');save();return}
   if(d.jlsort){draft.ls=t.value;render();return}
+  if(d.bkauto){ls.set('bkAuto',t.checked?'':'off');setMsg(t.checked?'A backup file will be downloaded automatically once a day.':'Daily backup file switched off on this computer.');render();return}
   if(d.jlmt){(draft.jlm||(draft.jlm={})).type=t.value;return}
   if(t.tagName==='SELECT'&&d.wc){(draft.wc||(draft.wc={}))[d.wc]=t.value;render();return}
   if(d.bd!=null&&d.k){const p=draft.end.pieces[+d.bd];if(p){p.board={...(p.board||{}),[d.k]:Math.max(100,num(t.value))};render()}}
@@ -1929,7 +1952,7 @@ document.addEventListener('click',e=>{
   if(a==='zoom'){zoom=id;render();return}if(a==='unzoom'){zoom='';render();return}
   if(a==='rmPh'){if(armed!=='rmPh'+id){armed='rmPh'+id;render();return}draft.job.photos=draft.job.photos.filter(x=>x!==id);assets&&assets.delete(id).catch(()=>{});armed='';render();return}
   if(a.startsWith('rmJobPh:')){const j=S.jobs.find(x=>x.id===a.slice(8));if(armed!==a+id){armed=a+id;render();return}if(j){j.photos=(j.photos||[]).filter(x=>x!==id);assets&&assets.delete(id).catch(()=>{})}armed='';save();return}
-  if(!['del','scrap','delPlate','cancelLine','ordUndo','reopen','evDel','evClear','adel','accClr','jobReopen','impGo','jlDel','jlManDel','jlDelR','bkRs'].includes(a))armed='';
+  if(!['del','scrap','delPlate','cancelLine','ordUndo','reopen','evDel','evClear','adel','accClr','jobReopen','impGo','jlDel','jlManDel','jlDelR','bkRs','lbRs'].includes(a))armed='';
   if(a==='addJob'){const dj=draft.job;if(!String(dj.part).trim()){setMsg('Give the job a part name first.');render();return}
     fitLines(dj);const miss=dj.lines.findIndex(l=>!String(l.no).trim());if(miss>=0){setMsg(isForm(dj.machine)?'Enter the job number.':`Enter the job number on row ${miss+1}.`);render();return}
     if(!isForm(dj.machine)){if(dj.bend!=='yes'&&dj.bend!=='no'){setMsg('Choose “Bending after cutting?”: Yes or No.');render();return}
@@ -2047,6 +2070,10 @@ document.addEventListener('click',e=>{
   else if(a==='maint'){const cur=(S.maint||{})[id];S.maint={...(S.maint||{}),[id]:cur&&cur.on?{on:false}:{on:true,since:Date.now()}};setMsg(`${MN(id)} maintenance ${cur&&cur.on?'turned off — jobs are visible to the operator again':'turned on — the operator screen is now red'}.`);save()}
   else if(a==='hs'){draft.hs=id;render()}
   else if(a==='bkRe'){bk=null;render()}
+  else if(a==='lbNow'){lbSnap(true).then(()=>{setMsg('Backup taken on this computer.');render()})}
+  else if(a==='lbDl'){LB.get(+id).then(d=>{if(!d)throw new Error('not found');bkDl(`workshop-backup-${new Date(+id).toISOString().slice(0,16).replace(/[:T]/g,'-')}.json`,d)}).catch(e=>{setMsg('Download failed: '+(e&&e.message||e));render()})}
+  else if(a==='lbRs'){if(!isAdmin()||!window.HE_IMPORT)return;if(armed!=='lbr'+id){armed='lbr'+id;render();return}armed='';setMsg('Putting the backup back…');render();
+    LB.get(+id).then(d=>{if(!d)throw new Error('not found');return window.HE_IMPORT(d)}).then(()=>{S.act=[...(S.act||[]),{t:Date.now(),by:(me()||{}).name||'',role:roleName(me()),a:'bkRs',what:'Restored a backup from this computer',ref:'',det:'Backup of '+new Date(+id).toLocaleString()}].slice(-2000);save();bk=null;setMsg('Done: the data is back as it was at '+new Date(+id).toLocaleString()+'.');render()}).catch(e=>{setMsg('Restore failed: '+(e&&e.message||e));render()})}
   else if(a==='bkAll'){draft.bkq='';render()}
   else if(a==='bkNow'){bkDl(`workshop-backup-${bkStamp()}.json`,stripS(S));setMsg('Full backup downloaded. Keep it somewhere safe (another PC or USB stick).');render()}
   else if(a==='bkDl'){window.HE_HIST.get(+id).then(d=>{const r=(bk&&bk.list||[]).find(x=>String(x.hid)===String(id));bkDl(`workshop-version-${r?new Date(r.saved_at).toISOString().slice(0,16).replace(/[:T]/g,'-'):id}.json`,d)}).catch(e=>{setMsg('Download failed: '+(e&&e.message||e));render()})}
@@ -2208,7 +2235,7 @@ async function startData(){
     if(!s.metadata.fromCache)clearTimeout(t);
     let d=s.exists?JSON.parse(JSON.stringify(s.data())):{};delete d._base;const theirs=JSON.parse(JSON.stringify(d));
     if(dirty&&base&&loaded){d=merge3(base,stripS(S),d)}
-    const first=!loaded;base=theirs;baseV=(s.metadata&&s.metadata.version)||baseV;loaded=true;
+    const first=!loaded;base=theirs;baseV=(s.metadata&&s.metadata.version)||baseV;loaded=true;if(first)setTimeout(autoBackup,3000);
     let fromOb=false;if(first){const ob=obGet(),u0=me();if(ob&&u0&&(!ob.who||ob.who===u0.name)){d=merge3(ob.base||{},ob.mine,d);fromOb=true}}
     const A=k=>Array.isArray(d[k])?d[k]:[];
     S={types:A('types'),materials:A('materials'),plates:A('plates'),jobs:A('jobs'),events:A('events'),maint:d.maint&&typeof d.maint==='object'&&!Array.isArray(d.maint)?d.maint:{},acc:A('acc'),accLog:A('accLog'),ordLog:A('ordLog'),toOrder:A('toOrder'),act:A('act'),logins:A('logins'),jlim:A('jlim'),jlInfo:d.jlInfo&&typeof d.jlInfo==='object'&&!Array.isArray(d.jlInfo)?d.jlInfo:{},jlSet:d.jlSet&&typeof d.jlSet==='object'&&!Array.isArray(d.jlSet)?d.jlSet:{},jlJob:d.jlJob&&typeof d.jlJob==='object'&&!Array.isArray(d.jlJob)?d.jlJob:null,sec:d.sec&&typeof d.sec==='object'&&!Array.isArray(d.sec)?d.sec:{},auth:d.auth&&typeof d.auth==='object'&&!Array.isArray(d.auth)?d.auth:{users:[],op:{}}};
