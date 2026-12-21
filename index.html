@@ -433,6 +433,14 @@ async function doSave(){dirty=false;if(!ref)return;let mine=stripS(S);
       msg='⚠ Not saved yet ('+(e&&(e.message||e.code)||'error')+'). Your change is kept on this screen and is sent again automatically — do not close this page.';render();
       clearTimeout(retryT);retryT=setTimeout(()=>{dirty=true;q=q.then(doSave)},8000);return}}
   saveSt='fail';saveUI();clearTimeout(retryT);retryT=setTimeout(()=>{dirty=true;q=q.then(doSave)},5000)}
+/* every open screen moves to the newest version of the website by itself (when nothing is waiting to save and nobody is typing) */
+const APPV='001c2ddc0e19';let updUse=Date.now(),updPend=false;
+['keydown','pointerdown','input'].forEach(ev=>addEventListener(ev,()=>{updUse=Date.now()},true));
+async function updCheck(){if(APPV.startsWith('__')||!navigator.onLine)return;try{const t=await (await fetch(location.pathname+'?appv='+Date.now(),{cache:'no-store'})).text();const m=t.match(/const APPV='([0-9a-f]{6,})'/);if(m&&m[1]!==APPV)updPend=true}catch(e){}updTry()}
+function updTry(){if(!updPend)return;const ae=document.activeElement,typing=ae&&/INPUT|TEXTAREA|SELECT/.test(ae.tagName);
+  if(!dirty&&saveSt==='ok'&&!typing&&Date.now()-updUse>45e3){location.reload();return}
+  if(!document.getElementById('updBar')){const el=document.createElement('div');el.id='updBar';el.style.cssText='position:fixed;left:50%;transform:translateX(-50%);top:8px;z-index:90;background:#14181c;color:#fff;padding:8px 14px;border-radius:10px;font:600 14px system-ui,sans-serif;box-shadow:0 2px 10px rgba(0,0,0,.3)';el.innerHTML='A new version of the website is ready — it loads by itself when you stop typing. <button style="margin-left:8px;min-height:30px;padding:2px 10px" onclick="location.reload()">Load now</button>';document.body.appendChild(el)}}
+setInterval(updCheck,2*60e3);setInterval(updTry,15e3);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')updCheck()});
 addEventListener('beforeunload',e=>{if(dirty||saveSt!=='ok'){e.preventDefault();e.returnValue='Changes are not saved yet.';return e.returnValue}});
 addEventListener('online',()=>{if(saveSt==='fail'){dirty=true;q=q.then(doSave)}});
 function save(){logAct();fixNos();const af=autoFill();if(af.length)setMsg((msg?msg+' ':'')+'Material ready, plates assigned automatically: '+af.join('; ')+'.');render();if(!ref)return;
