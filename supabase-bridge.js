@@ -141,7 +141,7 @@
   function apply(row) {
     if (!row || num(row.version) <= lastV) return;
     lastV = num(row.version);
-    deliver && deliver({ exists: true, data: () => row.data, metadata: { fromCache: false, hasPendingWrites: false } });
+    deliver && deliver({ exists: true, data: () => row.data, metadata: { fromCache: false, hasPendingWrites: false, version: num(row.version) } });
   }
   const num = v => Number(v) || 0;
   function refresh() {
@@ -157,13 +157,32 @@
     doc() {
       return {
         async get() { const r = await readRow(); return { exists: !!r, data: () => r && r.data, metadata: { fromCache: false } }; },
-        async set(d) {
+        // Safe save: only goes through if nobody else saved since version `expect` (compare-and-save).
+        // If someone did, throws { code: 'conflict', row } so the app can merge its own changes on top.
+        async set(d, expect) {
           pending++;
           try {
-            const { data, error } = await sb.from('shop_state').upsert({ id: 'main', data: d }).select('version').single();
-            if (error) throw error;
-            lastV = Math.max(lastV, num(data.version)); status(true);
+            let v;
+            if (expect) {
+              const { data, error } = await sb.from('shop_state').update({ data: Object.assign({}, d, { _base: expect }) })
+                .eq('id', 'main').eq('version', expect).select('version');
+              if (error) {
+                if (/HE_STALE/.test(error.message || '')) { const r = await readRow(); throw { code: 'conflict', row: r }; }
+                throw error;
+              }
+              if (!data || !data.length) { const r = await readRow(); throw { code: 'conflict', row: r }; }
+              v = num(data[0].version);
+            } else {
+              const cur = await readRow();
+              if (cur) throw { code: 'conflict', row: cur };          // data exists: never write blind over it
+              const { data, error } = await sb.from('shop_state').insert({ id: 'main', data: d }).select('version').single();
+              if (error) throw error;
+              v = num(data.version);
+            }
+            lastV = Math.max(lastV, v); status(true);
+            return { version: v };
           } catch (e) {
+            if (e && e.code === 'conflict') throw e;
             if (isNet(e)) { status(false); throw { code: 'unavailable', message: 'Supabase not reachable' }; }
             throw { code: 'permission-denied', message: e.message || 'not allowed — log in again' };
           } finally {
@@ -194,7 +213,10 @@
   // Administrator: bring in state.json from the WiFi website (log-ins are not copied)
   window.HE_IMPORT = sb ? async data => {
     const d = Object.assign({}, data); delete d.auth; delete d._seeded;
-    const { error } = await sb.from('shop_state').upsert({ id: 'main', data: d });
+    const cur = await readRow();
+    const { error } = cur
+      ? await sb.from('shop_state').update({ data: Object.assign(d, { _base: num(cur.version) }) }).eq('id', 'main')
+      : await sb.from('shop_state').insert({ id: 'main', data: d });
     if (error) throw new Error(error.message);
     lastV = 0; await refresh();
   } : null;

@@ -372,7 +372,56 @@ function logAct(){const c=curAct;curAct=null;if(!c||!ACTL[c.a])return;const u=me
   if(c.a==='start'||c.a==='end'){if(!ref){const j=(S.jobs||[]).filter(j=>j.status===(c.a==='start'?'running':'done')).sort((a,b)=>num(c.a==='start'?b.startedAt:b.endedAt)-num(c.a==='start'?a.startedAt:a.endedAt))[0];ref=j?j.id:''}}
   let det=refTxt(ref);if((!det||det===String(ref))&&c.det0)det=c.det0;if(String(c.a).startsWith('jl')||c.a==='del'||c.a==='delPlate'||c.a==='toDel'||c.a==='cancelLine'||c.a==='ordEdGo'||c.a==='jm2Go'||c.a==='noSave'||c.a==='noRenGo')det=c.det0||det;if(c.v!=null)det+=(det?' → ':'')+c.v+' m²';if(c.a==='end'){const j=(S.jobs||[]).find(x=>x.id===ref);const r=j&&j.result;if(r)det+=` · plates used ${(r.used||[]).join(', ')||'none'} · leftovers ${(r.leftovers||[]).join(', ')||'none'}`}
   S.act=[...(S.act||[]),{t:Date.now(),by:(u&&u.name)||'',role:roleName(u),a:c.a,what,ref:String(ref),det}].slice(-2000)}
-function save(){logAct();fixNos();const af=autoFill();if(af.length)setMsg((msg?msg+' ':'')+'Material ready, plates assigned automatically: '+af.join('; ')+'.');render();if(!ref)return;const body=JSON.parse(JSON.stringify(S));q=q.then(()=>ref.set(body)).catch(e=>{msg='Could not save: '+(e&&(e.message||e.code)||'error');render()})}
+/* ---------- Safe saving: never overwrite what other screens saved ----------
+   Each screen remembers the version it last loaded (base). A save only goes through if nobody else saved since;
+   otherwise the newest data is read again and only THIS screen's own changes are put on top (3-way merge). */
+let base=null,baseV=0,loaded=false,dirty=false;
+const jstr=v=>JSON.stringify(v);
+const isObj=v=>v&&typeof v==='object'&&!Array.isArray(v);
+function merge3(b,m,t){
+  if(jstr(m)===jstr(b))return t===undefined?m:t;        // I changed nothing here: take theirs
+  if(jstr(t)===jstr(b)||t===undefined)return m;          // they changed nothing here: take mine
+  if(Array.isArray(m)&&Array.isArray(t)){const B=Array.isArray(b)?b:[];
+    const idd=a=>a.length&&a.every(x=>isObj(x)&&x.id!=null);
+    if((idd(m)||!m.length)&&(idd(t)||!t.length)&&(idd(B)||!B.length)&&(m.length||t.length)){
+      const bm=new Map(B.map(x=>[String(x.id),x])),mm=new Map(m.map(x=>[String(x.id),x])),tm=new Map(t.map(x=>[String(x.id),x]));
+      const pick=id=>{const bi=bm.get(id),mi=mm.get(id),ti=tm.get(id);
+        if(mi&&!bi)return mi;                                   // added here
+        if(bi&&!mi)return null;                                 // deleted here
+        if(bi&&!ti)return jstr(mi)===jstr(bi)?null:mi;           // deleted elsewhere (kept if changed here)
+        if(!bi&&!mi)return ti;                                  // added elsewhere
+        return merge3(bi,mi,ti)};
+      const bSeq=B.map(x=>String(x.id)).filter(id=>mm.has(id)),mSeq=m.map(x=>String(x.id)).filter(id=>bm.has(id));
+      const order=jstr(bSeq)!==jstr(mSeq)?[...m.map(x=>String(x.id)),...t.map(x=>String(x.id)).filter(id=>!mm.has(id))]:[...t.map(x=>String(x.id)),...m.map(x=>String(x.id)).filter(id=>!tm.has(id))];
+      const out=[],seen=new Set();for(const id of order){if(seen.has(id))continue;seen.add(id);const v=pick(id);if(v)out.push(v)}return out}
+    const key=x=>jstr(x),cnt=a=>{const c=new Map();for(const x of a){const k=key(x);c.set(k,(c.get(k)||0)+1)}return c};
+    const cb=cnt(B),cm=cnt(m),out=t.slice(),ct=cnt(t);
+    for(const [k,n] of cb){const lost=n-(cm.get(k)||0);for(let i=0;i<lost;i++){const ix=out.findIndex(x=>key(x)===k);if(ix>=0)out.splice(ix,1)}}
+    for(const x of m){const k=key(x),add=(cm.get(k)||0)-(cb.get(k)||0);if(add>0&&(ct.get(k)||0)<(cm.get(k)||0)){out.push(x);ct.set(k,(ct.get(k)||0)+1)}}
+    return out}
+  if(isObj(m)&&isObj(t)){const B=isObj(b)?b:{},out={};
+    for(const k of new Set([...Object.keys(t),...Object.keys(m),...Object.keys(B)])){
+      const inB=k in B,inM=k in m,inT=k in t;
+      if(inB&&!inM){if(inT&&jstr(t[k])!==jstr(B[k]))out[k]=t[k];continue}   // removed here
+      if(!inM){if(inT)out[k]=t[k];continue}
+      if(!inT){if(!inB||jstr(m[k])!==jstr(B[k]))out[k]=m[k];continue}
+      out[k]=merge3(B[k],m[k],t[k])}
+    return out}
+  return m}                                                // same value changed on both: this screen wins
+const stripS=o=>{const c=JSON.parse(JSON.stringify(o));delete c.auth;return c};
+function bigLoss(b,m){for(const k of ['jobs','plates','materials','types']){const nb=(b&&b[k]||[]).length,nm=(m&&m[k]||[]).length;if(nb>=5&&nm<nb*0.5)return k}return ''}
+async function doSave(){dirty=false;if(!ref)return;let mine=stripS(S);
+  if(base){const lost=bigLoss(base,mine);if(lost){msg=`⚠ Not saved: this screen would remove most of the ${lost}. Reload the page (F5) and try again.`;render();return}}
+  for(let tries=0;tries<6;tries++){
+    try{const r=await ref.set(mine,baseV||0);base=mine;if(r&&r.version)baseV=r.version;return}
+    catch(e){if(e&&e.code==='conflict'&&e.row){const theirs=e.row.data||{},merged=merge3(base||{},mine,theirs);const lost=bigLoss(theirs,merged);if(lost){msg=`⚠ Not saved: it would remove most of the ${lost}. Reload the page (F5).`;render();return}
+        base=theirs;baseV=e.row.version||0;const au=S.auth;S={...S,...merged,auth:au};mine=merged;render();continue}
+      if(e&&e.code==='conflict'){base=null;baseV=0;continue}
+      msg='Could not save: '+(e&&(e.message||e.code)||'error')+' — reload the page (F5).';render();return}}
+  msg='Could not save — other screens are saving at the same time. Try again in a moment.';render()}
+function save(){logAct();fixNos();const af=autoFill();if(af.length)setMsg((msg?msg+' ':'')+'Material ready, plates assigned automatically: '+af.join('; ')+'.');render();if(!ref)return;
+  if(!loaded){msg='⚠ Not saved: the workshop data has not loaded on this screen yet. Check the connection and reload the page (F5).';render();return}
+  dirty=true;q=q.then(doSave).catch(e=>{msg='Could not save: '+(e&&(e.message||e.code)||'error');render()})}
 
 function shapeSVG(shape,d){
   shape=SHAPES[shape]?shape:'rect';d=d||{};const g=geom(shape,d),o0=g.o||[];
@@ -1658,7 +1707,7 @@ async function srvAct(a,id,val){if(srvBusy)return;srvBusy=true;
   const weak=p=>{p=String(p||'');return p.length<8||!/[A-Za-z]/.test(p)||!/\d/.test(p)};const WEAK='Use a stronger password: at least 8 characters, with letters and numbers.';
   if((a==='uAdd'&&weak(st.pw))||(a==='uPwSave'&&weak(st.npw))||(a==='opPw'&&weak((st.op||{})[id]))){setMsg(WEAK);render();return}
   try{
-    if(a==='logout'){try{logLogin('out');const body=JSON.parse(JSON.stringify(S));if(ref)await ref.set(body)}catch(e){}try{await SRV.logout()}catch(e){}location.replace(location.pathname);return}
+    if(a==='logout'){try{if(loaded){logLogin('out');dirty=true;q=q.then(doSave);await q}}catch(e){}try{await SRV.logout()}catch(e){}location.replace(location.pathname);return}
     if(a==='lgGo'){const r=await SRV.login(lg.mode==='plan'?{kind:'u',name:lg.name,pw:lg.pw}:{kind:lg.kind,pw:lg.pw});msg='';loggedIn(r.me);return}
     if(a==='lgSetup'){const n=String(lg.name||'').trim();
       if(!n){setMsg('Type the administrator name.');render();return}if(String(lg.pw||'').length<6){setMsg('The password needs at least 6 characters.');render();return}if(lg.pw!==lg.pw2){setMsg('The two passwords are not the same.');render();return}
@@ -2117,7 +2166,9 @@ async function startData(){
   const t=setTimeout(()=>{if(!ready){ready=true;setMsg('The shop data can’t be reached yet — showing an empty view.');render()}},10000);
   ref.onSnapshot(s=>{
     if(!s.metadata.fromCache)clearTimeout(t);
-    const d=s.exists?JSON.parse(JSON.stringify(s.data())):{};
+    let d=s.exists?JSON.parse(JSON.stringify(s.data())):{};delete d._base;const theirs=JSON.parse(JSON.stringify(d));
+    if(dirty&&base&&loaded){d=merge3(base,stripS(S),d)}
+    base=theirs;baseV=(s.metadata&&s.metadata.version)||baseV;loaded=true;
     const A=k=>Array.isArray(d[k])?d[k]:[];
     S={types:A('types'),materials:A('materials'),plates:A('plates'),jobs:A('jobs'),events:A('events'),maint:d.maint&&typeof d.maint==='object'&&!Array.isArray(d.maint)?d.maint:{},acc:A('acc'),accLog:A('accLog'),ordLog:A('ordLog'),toOrder:A('toOrder'),act:A('act'),logins:A('logins'),jlim:A('jlim'),jlInfo:d.jlInfo&&typeof d.jlInfo==='object'&&!Array.isArray(d.jlInfo)?d.jlInfo:{},jlSet:d.jlSet&&typeof d.jlSet==='object'&&!Array.isArray(d.jlSet)?d.jlSet:{},jlJob:d.jlJob&&typeof d.jlJob==='object'&&!Array.isArray(d.jlJob)?d.jlJob:null,sec:d.sec&&typeof d.sec==='object'&&!Array.isArray(d.sec)?d.sec:{},auth:d.auth&&typeof d.auth==='object'&&!Array.isArray(d.auth)?d.auth:{users:[],op:{}}};
     const mx=S.events.reduce((x,e)=>Math.max(x,num(e.t)),0);
