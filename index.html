@@ -410,15 +410,31 @@ function merge3(b,m,t){
   return m}                                                // same value changed on both: this screen wins
 const stripS=o=>{const c=JSON.parse(JSON.stringify(o));delete c.auth;return c};
 function bigLoss(b,m){for(const k of ['jobs','plates','materials','types']){const nb=(b&&b[k]||[]).length,nm=(m&&m[k]||[]).length;if(nb>=5&&nm<nb*0.5)return k}return ''}
+/* save status shown on every screen + unsaved changes kept on this device until they reach the server */
+let saveSt='ok',saveAt=0,retryT=0;
+function saveUI(){let el=document.getElementById('savest');if(!el){el=document.createElement('div');el.id='savest';el.setAttribute('role','status');el.style.cssText='position:fixed;right:12px;bottom:12px;z-index:80;padding:8px 14px;border-radius:10px;font:700 14px system-ui,sans-serif;box-shadow:0 2px 10px rgba(0,0,0,.25);pointer-events:none';document.body.appendChild(el)}
+  if(!ref||!me()){el.style.display='none';return}el.style.display='block';
+  if(saveSt==='saving'){el.style.background='#f7d600';el.style.color='#14181c';el.textContent='Saving…'}
+  else if(saveSt==='fail'){el.style.background='#c0261a';el.style.color='#fff';el.textContent='⚠ NOT SAVED yet — kept on this screen, retrying…'}
+  else{el.style.background='#0b7a3b';el.style.color='#fff';el.textContent='✓ All saved'+(saveAt?' · '+new Date(saveAt).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'')}}
+const OBK='he-outbox';
+function obPut(mine){try{localStorage.setItem(OBK,JSON.stringify({t:Date.now(),who:(me()||{}).name||'',base,baseV,mine}))}catch(e){}}
+function obClear(){try{localStorage.removeItem(OBK)}catch(e){}}
+function obGet(){try{const o=JSON.parse(localStorage.getItem(OBK)||'null');return o&&o.mine&&Date.now()-num(o.t)<7*864e5?o:null}catch(e){return null}}
 async function doSave(){dirty=false;if(!ref)return;let mine=stripS(S);
   if(base){const lost=bigLoss(base,mine);if(lost){msg=`⚠ Not saved: this screen would remove most of the ${lost}. Reload the page (F5) and try again.`;render();return}}
+  saveSt='saving';saveUI();obPut(mine);
   for(let tries=0;tries<6;tries++){
-    try{const r=await ref.set(mine,baseV||0);base=mine;if(r&&r.version)baseV=r.version;return}
-    catch(e){if(e&&e.code==='conflict'&&e.row){const theirs=e.row.data||{},merged=merge3(base||{},mine,theirs);const lost=bigLoss(theirs,merged);if(lost){msg=`⚠ Not saved: it would remove most of the ${lost}. Reload the page (F5).`;render();return}
-        base=theirs;baseV=e.row.version||0;const au=S.auth;S={...S,...merged,auth:au};mine=merged;render();continue}
+    try{const r=await ref.set(mine,baseV||0);base=mine;if(r&&r.version)baseV=r.version;obClear();saveSt='ok';saveAt=Date.now();clearTimeout(retryT);saveUI();return}
+    catch(e){if(e&&e.code==='conflict'&&e.row){const theirs=e.row.data||{},merged=merge3(base||{},mine,theirs);const lost=bigLoss(theirs,merged);if(lost){msg=`⚠ Not saved: it would remove most of the ${lost}. Reload the page (F5).`;saveSt='fail';saveUI();render();return}
+        base=theirs;baseV=e.row.version||0;const au=S.auth;S={...S,...merged,auth:au};mine=merged;obPut(mine);render();continue}
       if(e&&e.code==='conflict'){base=null;baseV=0;continue}
-      msg='Could not save: '+(e&&(e.message||e.code)||'error')+' — reload the page (F5).';render();return}}
-  msg='Could not save — other screens are saving at the same time. Try again in a moment.';render()}
+      saveSt='fail';saveUI();obPut(mine);
+      msg='⚠ Not saved yet ('+(e&&(e.message||e.code)||'error')+'). Your change is kept on this screen and is sent again automatically — do not close this page.';render();
+      clearTimeout(retryT);retryT=setTimeout(()=>{dirty=true;q=q.then(doSave)},8000);return}}
+  saveSt='fail';saveUI();clearTimeout(retryT);retryT=setTimeout(()=>{dirty=true;q=q.then(doSave)},5000)}
+addEventListener('beforeunload',e=>{if(dirty||saveSt!=='ok'){e.preventDefault();e.returnValue='Changes are not saved yet.';return e.returnValue}});
+addEventListener('online',()=>{if(saveSt==='fail'){dirty=true;q=q.then(doSave)}});
 function save(){logAct();fixNos();const af=autoFill();if(af.length)setMsg((msg?msg+' ':'')+'Material ready, plates assigned automatically: '+af.join('; ')+'.');render();if(!ref)return;
   if(!loaded){msg='⚠ Not saved: the workshop data has not loaded on this screen yet. Check the connection and reload the page (F5).';render();return}
   dirty=true;q=q.then(doSave).catch(e=>{msg='Could not save: '+(e&&(e.message||e.code)||'error');render()})}
@@ -1653,6 +1669,22 @@ function loginPanel(){const L=loginRows(),lim=num(draft.lglim)||100;
 const lastIn=name=>{const L=(S.logins||[]);for(let i=L.length-1;i>=0;i--)if(L[i].type==='in'&&normN(L[i].name)===normN(name))return L[i];return null};
 const lastOp=kind=>{const L=(S.logins||[]);for(let i=L.length-1;i>=0;i--)if(L[i].type==='in'&&String(L[i].role).startsWith('Operator')&&String(L[i].role).includes(kind==='cut'?'cutting':'bending'))return L[i];return null};
 async function exportLog(){try{const L=loginRows();await xbook(`Log-in history ${dayKey(Date.now())}.xlsx`,[{name:'Log-ins',title:'Log-in history',cols:[{h:'Date & time',w:20},{h:'Who',w:18},{h:'Role',w:20},{h:'Action',w:12},{h:'Device',w:30}],rows:L.map(e=>({v:[dtTxt(e.t),e.name||'',e.role||'',e.type==='out'?'Logged out':'Logged in',e.dev||'']}))}]);setMsg('Excel log-in history saved.');render()}catch(e){xErr(e)}}
+/* ---------- Backups & restore (administrator) ---------- */
+let bk=null,bkLoading=false;
+function bkLoad(){if(!window.HE_HIST||bkLoading)return;bkLoading=true;window.HE_HIST.list().then(r=>{bk={list:r||[],err:''};bkLoading=false;render()}).catch(e=>{bk={list:[],err:String(e&&e.message||e)};bkLoading=false;render()})}
+const bkDl=(name,data)=>{const b=new Blob([JSON.stringify(data)],{type:'application/json'}),u=URL.createObjectURL(b),a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),10000)};
+const bkStamp=()=>new Date().toISOString().slice(0,16).replace(/[:T]/g,'-');
+function bkPanel(){if(!isAdmin())return '';
+  let o=`<div class="panel" style="grid-column:1/-1;border:2px solid #0b7a3b"><div class="row"><h3>🛟 Backups &amp; restore</h3><span class="sp"></span><button class="go" data-act="bkNow">⬇ Download full backup now</button></div>
+  <p class="small mut" style="margin:4px 0 10px">Every save keeps the data as it was before, in a protected history in Supabase: every version of the last 2 days, then one per hour for 14 days, then one per day for 60 days. Pick a version to download it or to put it back. Putting one back is safe: the data of now goes into the history first, so it can be undone the same way. Download a full backup now and then and keep it on another PC or USB stick.</p>`;
+  if(!window.HE_HIST)return o+`<p class="small mut">Available on the Supabase website.</p></div>`;
+  if(!bk){bkLoad();return o+`<p class="small mut">Loading saved versions…</p></div>`}
+  if(bk.err)return o+`<div class="warn"><b>🛑 The protection is not installed in Supabase yet.</b> Without it, saved versions are not kept and lost data cannot be brought back. The Supabase owner must run <b>safe-save.sql</b> once (Supabase → SQL Editor → New query → paste → Run).<div class="small mut" style="margin-top:4px">${esc(bk.err)}</div></div><button class="sm" data-act="bkRe" style="margin-top:8px">Check again</button></div>`;
+  const fq=String(draft.bkq||'');const L=bk.list.filter(r=>!fq||String(r.saved_at||'').slice(0,10)===fq);
+  o+=`<div class="row" style="align-items:end;margin-bottom:8px"><div style="width:190px"><label for="bkq">Day</label><input id="bkq" type="date" data-bkq="1" value="${esc(fq)}"></div>${fq?`<button class="sm" data-act="bkAll">All days</button>`:''}<span class="sp"></span><button class="sm" data-act="bkRe">↻ Refresh</button><span class="small mut">${bk.list.length} saved version${bk.list.length===1?'':'s'}</span></div>`;
+  if(!L.length)return o+`<div class="empty">No saved versions${fq?' on this day':' yet — they appear after the next save'}.</div></div>`;
+  o+=`<div class="scroll" style="max-height:420px;overflow:auto"><table class="stack"><thead><tr><th>Data as it was at</th><th>Replaced by the save of</th><th>Jobs</th><th>Plates</th><th>Size</th><th></th></tr></thead><tbody>${L.map(r=>`<tr><td><b>${esc(new Date(r.saved_at).toLocaleString([],{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'}))}</b></td><td>${esc(r.saved_by_name||'—')}</td><td class="n">${r.jobs}</td><td class="n">${r.plates}</td><td class="n">${r.size_kb} kB</td><td><div class="row" style="flex-wrap:nowrap;gap:4px"><button class="sm" data-act="bkDl" data-id="${r.hid}">⬇ Download</button><button class="sm${armed==='bkr'+r.hid?' arm':''}" data-act="bkRs" data-id="${r.hid}">${armed==='bkr'+r.hid?'Sure? Replace the data of now':'↩ Put this back'}</button></div></td></tr>`).join('')}</tbody></table></div></div>`;
+  return o}
 function vSettings(){flushLogin();const A=SRV?admView():AUTH(),u=me(),st=draft.st||(draft.st={name:'',pw:'',role:'user',pwFor:'',npw:'',op:{}});
   const nAdm=A.users.filter(x=>x.role==='admin').length,dt=t=>t?new Date(t).toLocaleDateString():'';
   let o=`<h2>⚙ Settings</h2><p class="mut" style="margin-top:0">Only the administrator sees this page.</p>${note()}<div class="stgrid">`;
@@ -1669,6 +1701,7 @@ function vSettings(){flushLogin();const A=SRV?admView():AUTH(),u=me(),st=draft.s
   <table class="stack"><thead><tr><th>Operator</th><th>Machines</th><th>Password</th><th>Last log-in</th><th>New password</th></tr></thead><tbody>${Object.entries(OPK).map(([k,x])=>{const c=A.op[k];
     return `<tr><td><b>${x.name}</b></td><td class="small">${x.sub}</td><td>${c&&c.hash?`<span class="chip ok">Set</span> <span class="small mut">${dt(c.at)}</span>`:'<span class="chip" style="background:#fde2e0;color:#a61b0f">Not set</span>'}</td><td class="small">${(()=>{const l=lastOp(k);return l?esc(dtTxt(l.t))+`<div class="mut">${esc(l.dev||'')}</div>`:'<span class="mut">—</span>'})()}</td>
     <td><div class="row"><input type="password" id="op_${k}" data-sto="${k}" value="${esc((st.op||{})[k]||'')}" placeholder="New password" style="max-width:200px" autocomplete="new-password"><button class="sm go" data-act="opPw" data-id="${k}">Save</button>${SRV&&c&&(c.hash||c.set)?`<button class="sm" data-act="opOut" data-id="${k}" title="Log out every screen using the ${x.name} password">Log out</button>`:''}</div></td></tr>`}).join('')}</tbody></table>${SRV?`<p class="small mut" style="margin-top:8px"><b>Log out</b> signs that person or operator screen out on every device within about a minute. They can log in again with their password; change the password if they should not.</p>`:''}</div>`;
+  o+=bkPanel();
   if(window.HE_IMPORT)o+=`<div class="panel"><h3>Bring in data from the workshop server</h3><p class="small mut" style="margin:4px 0 10px">Moving from the WiFi website? Choose the file <b>data\\state.json</b> from the old website folder. Jobs, stock, plates, accessories and history are copied here; log-ins are not (create them above). <b>This replaces the data on this website.</b></p>
     ${draft.imp?`<div class="warn">Ready to import: ${esc(draft.imp.sum)}</div><div class="row" style="margin-top:8px"><button class="go" data-act="impGo">${armed==='imp'?'Tap again to replace the data':'Import now'}</button><button data-act="impX">Cancel</button></div>`:`<label class="upl">📂 Choose state.json<input type="file" accept=".json,application/json" data-imp="1"></label>`}</div>`;
   o+=`<div class="panel"><h3>Good to know</h3><ul class="small" style="margin:6px 0 0;padding-left:18px;line-height:1.6"><li>Each screen stays logged in until someone presses <b>Log out</b> (top right).</li><li>Removing a person or changing a password logs that person out at once.</li><li>The style (wallpaper, blocks, header line) is still chosen per screen.</li></ul></div>`;
@@ -1765,6 +1798,7 @@ document.addEventListener('input',e=>{
   else if(d.jlf){(draft.jl||(draft.jl={}))[d.jlf]=t.value;return}
   else if(d.wc){(draft.wc||(draft.wc={}))[d.wc]=t.value;const o=$('#wcOut');if(o)o.textContent=wcTxt();return}
   else if(d.jm2r!=null&&d.k){const d2=draft.jm2;if(d2&&d2.rows[+d.jm2r]){d2.rows[+d.jm2r][d.k]=t.value;const el=$('#jm2Sum');if(el)el.innerHTML=jm2SumTxt()}return}
+  else if(d.bkq){draft.bkq=t.value;render();return}
   else if(d.jlpick){draft.jlPick=t.value;return}
   else if(d.lq){draft.lq=t.value;render();const i=$('#lqs');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}return}
   else if(d.jq){draft.jq=t.value;render()}
@@ -1895,7 +1929,7 @@ document.addEventListener('click',e=>{
   if(a==='zoom'){zoom=id;render();return}if(a==='unzoom'){zoom='';render();return}
   if(a==='rmPh'){if(armed!=='rmPh'+id){armed='rmPh'+id;render();return}draft.job.photos=draft.job.photos.filter(x=>x!==id);assets&&assets.delete(id).catch(()=>{});armed='';render();return}
   if(a.startsWith('rmJobPh:')){const j=S.jobs.find(x=>x.id===a.slice(8));if(armed!==a+id){armed=a+id;render();return}if(j){j.photos=(j.photos||[]).filter(x=>x!==id);assets&&assets.delete(id).catch(()=>{})}armed='';save();return}
-  if(!['del','scrap','delPlate','cancelLine','ordUndo','reopen','evDel','evClear','adel','accClr','jobReopen','impGo','jlDel','jlManDel','jlDelR'].includes(a))armed='';
+  if(!['del','scrap','delPlate','cancelLine','ordUndo','reopen','evDel','evClear','adel','accClr','jobReopen','impGo','jlDel','jlManDel','jlDelR','bkRs'].includes(a))armed='';
   if(a==='addJob'){const dj=draft.job;if(!String(dj.part).trim()){setMsg('Give the job a part name first.');render();return}
     fitLines(dj);const miss=dj.lines.findIndex(l=>!String(l.no).trim());if(miss>=0){setMsg(isForm(dj.machine)?'Enter the job number.':`Enter the job number on row ${miss+1}.`);render();return}
     if(!isForm(dj.machine)){if(dj.bend!=='yes'&&dj.bend!=='no'){setMsg('Choose “Bending after cutting?”: Yes or No.');render();return}
@@ -2012,6 +2046,12 @@ document.addEventListener('click',e=>{
   else if(a==='orderFor'){const m=mat(id);if(m){draft.ord={...draft.ord,mk:mk(m),mid:m.id,nt:''};const p=platesOf(m.id,'available')[0];if(p&&p.origin!=='offcut'&&!draft.ord.L){draft.ord.L=p.d.L;draft.ord.W=p.d.W}draft.of='';location.hash='#order'}}
   else if(a==='maint'){const cur=(S.maint||{})[id];S.maint={...(S.maint||{}),[id]:cur&&cur.on?{on:false}:{on:true,since:Date.now()}};setMsg(`${MN(id)} maintenance ${cur&&cur.on?'turned off — jobs are visible to the operator again':'turned on — the operator screen is now red'}.`);save()}
   else if(a==='hs'){draft.hs=id;render()}
+  else if(a==='bkRe'){bk=null;render()}
+  else if(a==='bkAll'){draft.bkq='';render()}
+  else if(a==='bkNow'){bkDl(`workshop-backup-${bkStamp()}.json`,stripS(S));setMsg('Full backup downloaded. Keep it somewhere safe (another PC or USB stick).');render()}
+  else if(a==='bkDl'){window.HE_HIST.get(+id).then(d=>{const r=(bk&&bk.list||[]).find(x=>String(x.hid)===String(id));bkDl(`workshop-version-${r?new Date(r.saved_at).toISOString().slice(0,16).replace(/[:T]/g,'-'):id}.json`,d)}).catch(e=>{setMsg('Download failed: '+(e&&e.message||e));render()})}
+  else if(a==='bkRs'){if(!isAdmin())return;if(armed!=='bkr'+id){armed='bkr'+id;render();return}armed='';const r=(bk&&bk.list||[]).find(x=>String(x.hid)===String(id));setMsg('Putting the saved version back…');render();
+    window.HE_HIST.get(+id).then(d=>window.HE_IMPORT(d)).then(()=>{S.act=[...(S.act||[]),{t:Date.now(),by:(me()||{}).name||'',role:roleName(me()),a:'bkRs',what:'Restored a saved version',ref:'',det:r?'Data as it was at '+new Date(r.saved_at).toLocaleString():String(id)}].slice(-2000);save();bk=null;setMsg('Done: the data is back as it was'+(r?' at '+new Date(r.saved_at).toLocaleString():'')+'. If that was the wrong version, the data from just before is now the newest line in the list.');render()}).catch(e=>{setMsg('Restore failed: '+(e&&e.message||e));render()})}
   else if(a==='hopen'){draft.hopen=draft.hopen===id?'':id;render()}
   else if(a==='jm2O'){if(draft.jm2&&draft.jm2.id===id){draft.jm2=null;render();return}const j=S.jobs.find(x=>x.id===id);if(!j)return;draft.jm2={id,rows:(j.lines||[]).map(l=>({no:l.no||'',m2:Math.round(num(l.m2)*100)/100,orig:true}))};if(!draft.jm2.rows.length)draft.jm2.rows.push({no:'',m2:''});render()}
   else if(a==='jm2X'){draft.jm2=null;render()}
@@ -2168,13 +2208,14 @@ async function startData(){
     if(!s.metadata.fromCache)clearTimeout(t);
     let d=s.exists?JSON.parse(JSON.stringify(s.data())):{};delete d._base;const theirs=JSON.parse(JSON.stringify(d));
     if(dirty&&base&&loaded){d=merge3(base,stripS(S),d)}
-    base=theirs;baseV=(s.metadata&&s.metadata.version)||baseV;loaded=true;
+    const first=!loaded;base=theirs;baseV=(s.metadata&&s.metadata.version)||baseV;loaded=true;
+    let fromOb=false;if(first){const ob=obGet(),u0=me();if(ob&&u0&&(!ob.who||ob.who===u0.name)){d=merge3(ob.base||{},ob.mine,d);fromOb=true}}
     const A=k=>Array.isArray(d[k])?d[k]:[];
     S={types:A('types'),materials:A('materials'),plates:A('plates'),jobs:A('jobs'),events:A('events'),maint:d.maint&&typeof d.maint==='object'&&!Array.isArray(d.maint)?d.maint:{},acc:A('acc'),accLog:A('accLog'),ordLog:A('ordLog'),toOrder:A('toOrder'),act:A('act'),logins:A('logins'),jlim:A('jlim'),jlInfo:d.jlInfo&&typeof d.jlInfo==='object'&&!Array.isArray(d.jlInfo)?d.jlInfo:{},jlSet:d.jlSet&&typeof d.jlSet==='object'&&!Array.isArray(d.jlSet)?d.jlSet:{},jlJob:d.jlJob&&typeof d.jlJob==='object'&&!Array.isArray(d.jlJob)?d.jlJob:null,sec:d.sec&&typeof d.sec==='object'&&!Array.isArray(d.sec)?d.sec:{},auth:d.auth&&typeof d.auth==='object'&&!Array.isArray(d.auth)?d.auth:{users:[],op:{}}};
     const mx=S.events.reduce((x,e)=>Math.max(x,num(e.t)),0);
     if(evSeen==null)evSeen=mx;else{const nw=S.events.filter(e=>num(e.t)>evSeen&&!myEv.has(e.id));evSeen=Math.max(evSeen,mx);const al=nw.filter(evOn),u=me();if(al.length&&u&&u.role!=='op'){const last=al[al.length-1];beep(last.type);toast(last)}}
     if(fixNos()){const u=me();if(u&&u.role!=='op'){ready=true;save();return}}
-    ready=true;render();flushLogin();
+    ready=true;render();flushLogin();saveUI();if(fromOb){setMsg('Changes from this screen that had not reached the server were saved now.');save()}
   },e=>{clearTimeout(t);ready=true;setMsg('Live updates stopped ('+(e&&e.code||'error')+'). Reopen the page to reconnect.');render()});
 }
 let downT=0;

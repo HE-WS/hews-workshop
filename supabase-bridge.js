@@ -221,6 +221,12 @@
     lastV = 0; await refresh();
   } : null;
 
+  // Administrator: saved versions kept by Supabase (needs safe-save.sql)
+  window.HE_HIST = sb ? {
+    async list() { const { data, error } = await sb.rpc('he_hist_list'); if (error) throw new Error(error.message); return data || []; },
+    async get(hid) { const { data, error } = await sb.rpc('he_hist_get', { p_hid: hid }); if (error) throw new Error(error.message); if (!data) throw new Error('That version is no longer kept.'); return data; }
+  } : null;
+
   /* ---------- job photos (Supabase Storage, bucket "photos") ---------- */
   const EXT = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif' };
   const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)).replace(/-/g, '');
