@@ -434,7 +434,7 @@ async function doSave(){dirty=false;if(!ref)return;let mine=stripS(S);
       clearTimeout(retryT);retryT=setTimeout(()=>{dirty=true;q=q.then(doSave)},8000);return}}
   saveSt='fail';saveUI();clearTimeout(retryT);retryT=setTimeout(()=>{dirty=true;q=q.then(doSave)},5000)}
 /* every open screen moves to the newest version of the website by itself (when nothing is waiting to save and nobody is typing) */
-const APPV='001c2ddc0e19';let updUse=Date.now(),updPend=false;
+const APPV='1c5c59ec7c48';let updUse=Date.now(),updPend=false;
 ['keydown','pointerdown','input'].forEach(ev=>addEventListener(ev,()=>{updUse=Date.now()},true));
 async function updCheck(){if(APPV.startsWith('__')||!navigator.onLine)return;try{const t=await (await fetch(location.pathname+'?appv='+Date.now(),{cache:'no-store'})).text();const m=t.match(/const APPV='([0-9a-f]{6,})'/);if(m&&m[1]!==APPV)updPend=true}catch(e){}updTry()}
 function updTry(){if(!updPend)return;const ae=document.activeElement,typing=ae&&/INPUT|TEXTAREA|SELECT/.test(ae.tagName);
@@ -667,6 +667,7 @@ function doneBox(m){
     <div class="small mut" style="margin:0 2px 6px">${list.length}${tot>list.length?' of '+tot:''} job${list.length===1?'':'s'} · ${good} good${rej?` · ${rej} rejected`:''}</div>`;
   if(!list.length)return o+`<div class="small mut" style="padding:6px">Nothing for this choice.</div></div>`;
   return o+list.map(doneCard).join('')+'</div>'}
+const paTxt=(p,pp)=>{const n=p.n||1;return `${n>1?n+' × ':''}${f2(area(pp))} m² · ${kg(pp).toFixed(1)} kg${n>1?` = ${f2(area(pp)*n)} m² · ${(kg(pp)*n).toFixed(1)} kg`:''}`};
 function doneCard(j){const r=j.result||{},open=draft.doneOpen===j.id,lo=(r.leftovers||[]).map(plate).filter(Boolean),cut=!isForm(j.machine);
   let o=`<div class="dcard${open?' open':''}"><div class="row" style="gap:6px"><b>${esc(j.id)}</b><span class="small">${esc(j.part||'')}</span><span class="sp"></span><span class="small mut">${esc(dtm(j.endedAt))}</span></div>
   ${(j.lines||[]).length?noBox(j):''}
@@ -788,9 +789,9 @@ function endPanel(j){
     if(e.pieces.length)o+=`<p class="small mut">Add every leftover piece. Keep a piece if it's big enough to reuse; otherwise send it to scrap. Measure the outside edges.</p>`;
     o+=e.pieces.map((p,i)=>{const pp={...p,materialId:j.materialId},sh=shapeOf(p);return `<div class="piece"><div><div class="small" style="font-weight:600">Piece ${i+1} — shape</div><div class="shpick" role="radiogroup" aria-label="Shape of piece ${i+1}">${Object.entries(SHAPES).map(([k,v])=>`<button type="button" role="radio" aria-checked="${k===sh}" class="${k===sh?'on':''}" data-act="shPick" data-i="${i}" data-id="${k}">${shapeIcon(k)}<span>${esc(v.n)}</span></button>`).join('')}</div><div class="form">
     ${SHAPES[sh].f.map(k=>`<div><label for="pd${i}${k}">${esc(fLab(sh,k))}${(SHAPES[sh].opt||[]).includes(k)?' <span class="small mut">(0 = left corner)</span>':''}</label><input id="pd${i}${k}" type="number" min="0" data-p="${i}" data-k="${k}" value="${esc(p.d[k]||'')}"></div>`).join('')}
-    <div><label for="pk${i}">Goes to</label><select id="pk${i}" data-pk="${i}"><option value="keep"${p.keep==='keep'?' selected':''}>Stock (reuse)</option><option value="scrap"${p.keep==='scrap'?' selected':''}>Scrap</option></select></div></div>
-    <div class="row" style="margin-top:8px"><span class="small mut" id="pa${i}">${f2(area(pp))} m² · ${kg(pp).toFixed(1)} kg</span><span class="sp"></span><button class="sm" data-act="rmPiece" data-i="${i}">Delete piece</button></div>${sh==='poly'?drawBoard(i,p,j):''}</div><div id="pv${i}">${shapeSVG(sh,p.d)}</div></div>`}).join('');
-    if(e.pieces.length)o+=`<button data-act="addPiece">+ Add another leftover piece</button>`;
+    <div><label for="pq${i}">Quantity</label><input id="pq${i}" type="number" min="1" max="50" step="1" data-pq="${i}" value="${esc(p.n||1)}"></div><div><label for="pk${i}">Goes to</label><select id="pk${i}" data-pk="${i}"><option value="keep"${p.keep==='keep'?' selected':''}>Stock (reuse)</option><option value="scrap"${p.keep==='scrap'?' selected':''}>Scrap</option></select></div></div>
+    <div class="row" style="margin-top:8px"><span class="small mut" id="pa${i}">${(p.n||1)>1?`${p.n} × `:''}${f2(area(pp))} m² · ${kg(pp).toFixed(1)} kg${(p.n||1)>1?` = ${f2(area(pp)*p.n)} m² · ${(kg(pp)*p.n).toFixed(1)} kg`:''}</span><span class="sp"></span><button class="sm" data-act="cpPiece" data-i="${i}">⧉ Copy piece</button><button class="sm" data-act="rmPiece" data-i="${i}">Delete piece</button></div>${sh==='poly'?drawBoard(i,p,j):''}</div><div id="pv${i}">${shapeSVG(sh,p.d)}</div></div>`}).join('');
+    if(e.pieces.length){const tn=e.pieces.reduce((x,p)=>x+(p.n||1),0);o+=`<div class="row"><button data-act="addPiece">+ Add another leftover piece</button><span class="small mut" id="loTot">${tn>1?`${tn} leftover pieces in total`:''}</span></div>`}
   }
   return o+`<div style="margin-top:20px"><button class="go big" data-act="end" data-id="${esc(j.id)}">End job and update stock</button></div></div>`;
 }
@@ -1811,7 +1812,8 @@ document.addEventListener('input',e=>{
   if(d.dj==='nlines'){draft.job.nlines=t.value;if(num(t.value)>=1){fitLines(draft.job);render()}return}
   if(d.dj)draft.job[d.dj]=val;else if(d.de)draft.end[d.de]=val;else if(d.dm)draft.mat[d.dm]=t.type==='number'?t.value:t.value;else if(d.nt)draft.nt[d.nt]=val;else if(d.rc)draft.rc[d.rc]=t.value;
   else if(d.od){draft.ord[d.od]=t.value;const pv=$('#oPrev');if(pv)pv.textContent=ordPrev()}
-  else if(d.p!=null&&d.k){const p=draft.end.pieces[+d.p];if(!p)return;p.d[d.k]=num(t.value);const j=S.jobs.find(x=>x.id===draft.end.jobId),pp={...p,materialId:j&&j.materialId};$('#pv'+d.p).innerHTML=shapeSVG(p.shape,p.d);$('#pa'+d.p).textContent=`${f2(area(pp))} m² · ${kg(pp).toFixed(1)} kg`}
+  else if(d.p!=null&&d.k){const p=draft.end.pieces[+d.p];if(!p)return;p.d[d.k]=num(t.value);const j=S.jobs.find(x=>x.id===draft.end.jobId),pp={...p,materialId:j&&j.materialId};$('#pv'+d.p).innerHTML=shapeSVG(p.shape,p.d);$('#pa'+d.p).textContent=paTxt(p,pp)}
+  else if(d.pq!=null){const p=draft.end.pieces[+d.pq];if(!p)return;p.n=Math.min(50,Math.max(1,Math.round(num(t.value))||1));const j=S.jobs.find(x=>x.id===draft.end.jobId),pp={...p,materialId:j&&j.materialId};const el=$('#pa'+d.pq);if(el)el.textContent=paTxt(p,pp);const tn=draft.end.pieces.reduce((x,q)=>x+(q.n||1),0),te=$('#loTot');if(te)te.textContent=tn>1?`${tn} leftover pieces in total`:''}
   else if(d.pr&&draft.prob)draft.prob[d.pr]=t.value;
   else if(d.hlc){ls.set('hlc',t.value);applyHl();return}
   else if(d.doneq){(draft.doneQ||(draft.doneQ={}))[d.doneq]=t.value;render();return}
@@ -2030,6 +2032,7 @@ document.addEventListener('click',e=>{
     if(!j||pendMat(j)){setMsg('This job is pending material. It can start when the plates arrive.');render();return}
     if(S.jobs.filter(x=>x.machine===j.machine&&x.status==='running').length>=MAXRUN){setMsg('Two jobs are already running on this machine. Finish one before starting another.');render();return}
     if(GAS[j.machine]){if(!gasInfo(j.machine,draft.gas)){setMsg('Choose the cutting gas first.');render();return}j.gas=draft.gas}draft.gas='';j.status='running';j.startedAt=Date.now();j.operator=nm;save()}
+  else if(a==='cpPiece'){const i=+b.dataset.i,p=draft.end.pieces[i];if(p){draft.end.pieces.splice(i+1,0,JSON.parse(JSON.stringify(p)));render();setMsg(`Piece ${i+1} copied — change the sizes of the copy if needed.`)}}
   else if(a==='addPiece'){draft.end.pieces.push({shape:'rect',d:{L:0,W:0,a:0,b:0},keep:'keep'});render();document.getElementById('pd'+(draft.end.pieces.length-1)+'L')?.focus()}
   else if(a==='rmPiece'){draft.end.pieces.splice(+b.dataset.i,1);render()}
   else if(a==='loNo'){draft.end.pieces=[];draft.end.noLeft=true;render()}
@@ -2054,7 +2057,7 @@ document.addEventListener('click',e=>{
     if(j&&!isForm(j.machine)&&mat(j.materialId)&&!e2.pieces.length&&!e2.noLeft){setMsg('Choose the leftover first: “There is leftover” (add the pieces) or “No leftover”.');render();document.querySelector('.lochoice')?.scrollIntoView({block:'center'});return}
     {const k=e2.pieces.findIndex(p=>shapeProblem(p));if(k>=0){setMsg(`Leftover piece ${k+1}: ${shapeProblem(e2.pieces[k])}.`);render();return}}
     const used=(j.plates||[]).filter(pid=>(e2.used||[]).includes(pid));for(const pid of used){const p=plate(pid);if(p){if(p.status==='scrap')p.fromScrap=true;p.status='used';p.usedBy=j.id;p.usedAt=Date.now()}}
-    const ids=[];for(const p of e2.pieces){const pid=nextId('P-',S.plates,0);const sh=shapeOf(p),dd={};for(const k of (sh==='poly'?[]:SHAPES[sh].f))dd[k]=num(p.d[k]);if(sh==='poly'){dd.pts=p.d.pts;if(p.d.holes&&p.d.holes.length)dd.holes=p.d.holes}S.plates.push({id:pid,materialId:j.materialId,shape:sh,d:withBox(sh,dd),status:p.keep==='keep'?'available':'scrap',origin:'offcut',fromJob:j.id,createdAt:Date.now()});ids.push(pid)}
+    const ids=[];for(const p of e2.pieces)for(let c=0;c<Math.min(50,Math.max(1,Math.round(num(p.n)||1)));c++){const pid=nextId('P-',S.plates,0);const sh=shapeOf(p),dd={};for(const k of (sh==='poly'?[]:SHAPES[sh].f))dd[k]=num(p.d[k]);if(sh==='poly'){dd.pts=p.d.pts;if(p.d.holes&&p.d.holes.length)dd.holes=p.d.holes}S.plates.push({id:pid,materialId:j.materialId,shape:sh,d:withBox(sh,dd),status:p.keep==='keep'?'available':'scrap',origin:'offcut',fromJob:j.id,createdAt:Date.now()});ids.push(pid)}
     if((j.lines||[]).length>1&&e2.lr){e2.good=e2.lr.reduce((x,r)=>x+num(r.good),0);e2.rej=e2.lr.reduce((x,r)=>x+num(r.rej),0)}
     j.status='done';j.endedAt=Date.now();j.result={good:num(e2.good),rej:num(e2.rej),used,leftovers:ids,...(ids.length?{}:{noLeftover:true}),...((j.lines||[]).length>1&&e2.lr?{lines:j.lines.map((l,i)=>({no:l.no,good:num(e2.lr[i]?.good),rej:num(e2.lr[i]?.rej)}))}:{})};draft.end={jobId:''};
     const mt=!isForm(j.machine)?mat(j.materialId):null,left=mt?platesOf(mt.id,'available').length:-1,bj=makeBendJob(j);setMsg(`${j.id} finished. ${used.length} plate(s) used${ids.length?`, ${ids.length} leftover piece(s) recorded`:''}.${bj?` Bending job ${bj.id} (${bj.qty} pieces) sent to the Bending queue.`:''}`);save()}
